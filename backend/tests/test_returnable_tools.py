@@ -42,17 +42,16 @@ def _tool_item(client, h, setup, cat, **over):
 
 @pytest.fixture
 def t(client, auth_headers, db, setup, place, make_user):
-    """A pieces category + item, a packs category + item, the warehouse, a worker."""
+    """A pieces category + item, a packs category + item, the warehouse, two sewing lines."""
     h = auth_headers(role="W_Manager")
     pieces_cat = _tool_category(db, setup, individual=True)
     packs_cat = _tool_category(db, setup, individual=False)
     piece = _tool_item(client, h, setup, pieces_cat)
     pack = _tool_item(client, h, setup, packs_cat, description="Presser foot")
-    worker = models.Worker(worker_name=f"pytest worker {next(_seq)}")
-    db.add(worker)
+    line = _line(db)
     db.flush()
     return {"h": h, "piece": piece["id"], "pack": pack["id"], "pieces_cat": pieces_cat, "packs_cat": packs_cat,
-            "wh": place["acc"], "place": place, "worker": worker, "setup": setup}
+            "wh": place["acc"], "place": place, "line": line, "line2": _line(db), "setup": setup}
 
 
 def _add(client, h, t, **body):
@@ -71,9 +70,17 @@ def _summary(client, h, t):
     return {r["accessory_item_id"]: r for r in rows}
 
 
-def _move(db, unit_id, kind, qty, worker=None, user=None, reason=None):
+def _line(db, kind="sewing"):
+    """A production phase (item 34: tools go to sewing lines)."""
+    phase = models.ProductionPhase(phase_name=f"pytest line {next(_seq)}", type=kind)
+    db.add(phase)
+    db.flush()
+    return phase
+
+
+def _move(db, unit_id, kind, qty, line=None, user=None, reason=None):
     db.add(models.ReturnableMovement(
-        unit_id=unit_id, movement_type=kind, qty=qty, worker_id=worker.worker_id if worker else None,
+        unit_id=unit_id, movement_type=kind, qty=qty, phase_id=line.phase_id if line else None,
         reason=reason, created_by=user.id,
     ))
     db.flush()
@@ -235,14 +242,11 @@ def test_add_refuses_trims_other_warehouses_and_racks(client, t):
 def test_owned_in_out_retired_from_movements(client, db, t, make_user):
     """By hand: pack of 20 + 5; 6 out to A, 2 back, 3 out to B; 1 retired."""
     h, user = t["h"], make_user("W_Manager")
-    other_worker = models.Worker(worker_name=f"pytest worker {next(_seq)}")
-    db.add(other_worker)
-    db.flush()
     pack = _added(client, h, t, accessory_item_id=t["pack"], qty="20")[0]["unit"]
     client.post(f"{TOOLS}/units/{pack['id']}/add", json={"qty": "5"}, headers=h)
-    _move(db, pack["id"], "out", 6, t["worker"], user)
-    _move(db, pack["id"], "in", 2, t["worker"], user)
-    _move(db, pack["id"], "out", 3, other_worker, user)
+    _move(db, pack["id"], "out", 6, t["line"], user)
+    _move(db, pack["id"], "in", 2, t["line"], user)
+    _move(db, pack["id"], "out", 3, t["line2"], user)
     _move(db, pack["id"], "retired", 1, user=user, reason="broken")
 
     unit = client.get(f"{TOOLS}/{pack['id']}", headers=h).json()
@@ -283,7 +287,7 @@ def test_undo_add(client, auth_headers, db, t, make_user):
     assert client.get(f"{TOOLS}/{first['unit']['id']}", headers=h).status_code == 404
     assert _summary(client, h, t)[t["piece"]]["labels"] == 1
 
-    _move(db, second["unit"]["id"], "out", 1, t["worker"], adder)
+    _move(db, second["unit"]["id"], "out", 1, t["line"], adder)
     r = client.delete(f"{TOOLS}/movements/{second['movement_id']}", headers=auth_headers(role="admin"))
     assert r.status_code == 400 and "used since" in r.json()["detail"]
 

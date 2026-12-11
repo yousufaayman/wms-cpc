@@ -2268,9 +2268,18 @@ class ReturnableTopUpIn(BaseModel):
     qty: Decimal = Field(..., gt=0)
 
 
+class ReturnableHeld(BaseModel):
+    """How much of a tool one sewing line holds, and since when (item 34)."""
+    phase_id: int
+    phase_name: str
+    qty: Decimal
+    since: datetime
+
+
 class ReturnableUnit(BaseModel):
     """One tool (a piece or a tracked pack) with its numbers: owned = added −
-    retired, out = with workers, in_stock = owned − out."""
+    retired, out = on sewing lines, in_stock = owned − out. `held_by` = which
+    lines hold it (item 34)."""
     id: int
     barcode: str
     accessory_item_id: int
@@ -2294,10 +2303,12 @@ class ReturnableUnit(BaseModel):
     in_stock: Decimal
     out: Decimal
     retired: Decimal
+    held_by: List[ReturnableHeld] = []
 
 
 class ReturnableAddedRow(BaseModel):
-    """What one Add made: the tool and its `added` row (Undo takes the row id)."""
+    """One saved movement and the tool after it (Add, check-out, check-in);
+    Undo takes `movement_id`."""
     movement_id: int
     unit: ReturnableUnit
 
@@ -2316,3 +2327,91 @@ class ReturnableSummaryRow(BaseModel):
     in_stock: Decimal
     out: Decimal
     retired: Decimal
+
+
+# ── Returnable tools, part 2 (item 34): lines, check-out / in, retire ───────
+
+class ProductionLine(BaseModel):
+    """A sewing line tools can go to (`core.production_phases`, type sewing)."""
+    phase_id: int
+    phase_name: str
+
+    class Config:
+        from_attributes = True
+
+
+class ReturnableCheckOutIn(BaseModel):
+    """A sewing line takes a tool: a piece whole (`qty` ignored / 1), a
+    tracked pack `qty` of it. `note` = machine no."""
+    unit_id: int
+    phase_id: int
+    qty: Optional[Decimal] = Field(None, gt=0)
+    note: Optional[str] = Field(None, max_length=200)
+
+
+class ReturnableCheckInIn(BaseModel):
+    """Tools back. A piece: no line needed (it's known). A pack: the line and
+    `qty` (≤ what that line holds). `rack_id` = put it on that rack."""
+    unit_id: int
+    phase_id: Optional[int] = None
+    qty: Optional[Decimal] = Field(None, gt=0)
+    rack_id: Optional[int] = None
+    note: Optional[str] = Field(None, max_length=200)
+
+
+class ReturnableRetireIn(BaseModel):
+    """Admin: take tools off the books. `lost_on_phase_id` = lost on that
+    line (≤ what it holds); none = from stock (≤ in). Reason required."""
+    reason: str = Field(..., min_length=1, max_length=500)
+    qty: Optional[Decimal] = Field(None, gt=0)
+    lost_on_phase_id: Optional[int] = None
+
+
+class ReturnableMovementRow(BaseModel):
+    """One movement of a tool (history, Lost & retired). `lost` = retired
+    on a line; `phase_name` = the line it went to / came from / was lost on."""
+    id: int
+    unit_id: int
+    barcode: str
+    movement_type: str
+    qty: Decimal
+    phase_id: Optional[int] = None
+    phase_name: Optional[str] = None
+    lost: bool = False
+    note: Optional[str] = None
+    reason: Optional[str] = None
+    created_by: int
+    created_by_name: Optional[str] = None
+    created_at: datetime
+
+
+class ReturnableRetiredRow(ReturnableMovementRow):
+    item_code: str
+    item_description: str
+    uom_code: str
+    serial_no: Optional[str] = None
+
+
+class ReturnableLineTool(BaseModel):
+    unit_id: int
+    barcode: str
+    item_code: str
+    item_description: str
+    uom_code: str
+    is_individual: bool
+    serial_no: Optional[str] = None
+    qty: Decimal
+    since: datetime
+
+
+class ReturnableLineHoldings(BaseModel):
+    """By line: what one sewing line holds now, oldest first."""
+    phase_id: int
+    phase_name: str
+    tools: List[ReturnableLineTool]
+
+
+class ReturnableOverdueRow(ReturnableLineTool):
+    phase_id: int
+    phase_name: str
+    days_out: int

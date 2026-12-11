@@ -1750,6 +1750,19 @@ class Worker(Base):
     active = Column(Boolean, nullable=False, server_default="true")
 
 
+class ProductionPhase(Base):
+    """A production phase / line (`core.production_phases`: Cutting, Sewing,
+    Sewing - 1, QC, Packaging; shared with barcode-manage-cpc, WMS only reads
+    it). Returnable tools are checked out to a **sewing** phase (item 34)."""
+    __tablename__ = "production_phases"
+    __table_args__ = {"schema": "core"}
+
+    phase_id = Column(Integer, primary_key=True)
+    phase_name = Column(String(100), nullable=False, unique=True)
+    type = Column(String(50), nullable=True)
+    sequence_order = Column(Integer, nullable=True)
+
+
 class ReturnableUnit(Base):
     """One returnable tool: a single **piece** (`is_individual`, quantity
     always 1, may have a serial number) or a **tracked pack** of identical
@@ -1797,8 +1810,13 @@ class ReturnableUnit(Base):
 
 class ReturnableMovement(Base):
     """What happened to a tool, append-only: `added` (bought / registered),
-    `out` (taken by a worker), `in` (brought back), `retired` (lost / broken,
-    admin only). Owned / in / out are worked out from these rows."""
+    `out` (taken by a sewing line), `in` (brought back), `retired` (lost /
+    broken, admin only). Owned / in / out are worked out from these rows.
+
+    The holder is a production phase (`phase_id`, item 34: tools go to a
+    sewing line, not a person). A `retired` row with a phase = lost on that
+    line (it ends the line's custody); without one = retired from stock.
+    `worker_id` is kept, unused, for a later per-worker version."""
     __tablename__ = "returnable_movements"
     __table_args__ = (
         CheckConstraint(
@@ -1806,13 +1824,14 @@ class ReturnableMovement(Base):
         ),
         CheckConstraint("qty > 0", name="ck_returnable_movements_qty"),
         CheckConstraint(
-            "movement_type NOT IN ('out', 'in') OR worker_id IS NOT NULL", name="ck_returnable_movements_worker"
+            "movement_type NOT IN ('out', 'in') OR phase_id IS NOT NULL", name="ck_returnable_movements_phase"
         ),
         CheckConstraint(
             "movement_type <> 'retired' OR reason IS NOT NULL", name="ck_returnable_movements_reason"
         ),
         Index("ix_returnable_movements_unit", "unit_id"),
         Index("ix_returnable_movements_worker", "worker_id"),
+        Index("ix_returnable_movements_phase", "phase_id"),
         {"schema": "wms"},
     )
 
@@ -1823,7 +1842,9 @@ class ReturnableMovement(Base):
     movement_type = Column(String(10), nullable=False)
     qty = Column(NUMERIC(14, 4), nullable=False)
     worker_id = Column(Integer, ForeignKey("core.workers.worker_id", ondelete=_ON_DELETE_RESTRICT), nullable=True)
-    job_order_id = Column(Integer, ForeignKey("core.job_orders.job_order_id", ondelete=_ON_DELETE_RESTRICT), nullable=True)
+    phase_id = Column(
+        Integer, ForeignKey("core.production_phases.phase_id", ondelete=_ON_DELETE_RESTRICT), nullable=True
+    )
     note = Column(String(200), nullable=True)
     reason = Column(String(500), nullable=True)
     created_by = Column(Integer, ForeignKey(_FK_USERS, ondelete=_ON_DELETE_RESTRICT), nullable=False)
@@ -1831,6 +1852,7 @@ class ReturnableMovement(Base):
 
     unit = relationship("ReturnableUnit", back_populates="movements")
     worker = relationship("Worker", foreign_keys=[worker_id], lazy="selectin")
+    phase = relationship("ProductionPhase", foreign_keys=[phase_id], lazy="selectin")
 
 
 # On-hand stock per pack (item 14): the **view** `wms.accessory_stock`, made by a
