@@ -1,7 +1,7 @@
 /**
- * Returnable Tools (item 33): folders, presser feet, machine equipment.
+ * Returnable Tools (items 33–34): folders, presser feet, machine equipment.
  *
- * Tools are never used up: each one is in the warehouse or out with a worker.
+ * Tools are never used up: each one is in the warehouse or out on a sewing line.
  * An item is a tool when its category is "tracked" (Units & Categories).
  * Two tabs:
  *  - Tools: one row per tool item in this warehouse with owned / in stock /
@@ -12,7 +12,13 @@
  *    tracked packs: make a new pack with a quantity (one label), or scan an
  *    existing pack and add more to it (no new label). What was added shows
  *    below with Undo, for this session only (leaving the page ends it).
- * Check-out / check-in to a worker and retire come in item 34.
+ * Item 34 (screens in components/returnable-tools/ToolMovements.tsx):
+ *  - Check out / Check in: scan sessions to and from a sewing line
+ *    (`issue_accessories`).
+ *  - By line: what each line holds and since when.
+ *  - Lost & retired: the record of every retired tool.
+ *  - In the tools list: who holds each tool, its history, and Retire (admin:
+ *    from stock, or lost on the line holding it).
  * Reading: every role. Adding needs `receive_accessories`.
  */
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
@@ -33,6 +39,9 @@ import { Combobox, type ComboItem } from "@/components/Combobox";
 import { ItemSearch, PickedItem, fmtQty } from "@/components/accessory-items/AccessoryItemPicker";
 import { usePackLabelPrinter } from "@/hooks/usePackLabelPrinter";
 import { useWarehouse } from "@/hooks/useWarehouse";
+import {
+  ByLine, HeldByCell, LineSession, HistoryButton, LostRetired, RetireButton,
+} from "@/components/returnable-tools/ToolMovements";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useTranslation } from "@/hooks/useTranslation";
 import {
@@ -41,7 +50,8 @@ import {
   type ReturnableSummaryRow, type ReturnableUnit, type WarehouseRack,
 } from "@/lib/api";
 
-type Tab = "list" | "add";
+type Tab = "list" | "add" | "line" | "lines" | "lost";
+const TABS: Tab[] = ["list", "add", "line", "lines", "lost"];
 type Printing = ReturnType<typeof usePackLabelPrinter>;
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -118,6 +128,7 @@ function UnitsTable({ units, printing, actions }: Readonly<{
           <TableHead>{t("rack")}</TableHead>
           <TableHead>{t("supplier")}</TableHead>
           <NumberHeads />
+          <TableHead>{t("toolsHeldBy")}</TableHead>
           <TableHead />
         </TableRow>
       </TableHeader>
@@ -133,6 +144,7 @@ function UnitsTable({ units, printing, actions }: Readonly<{
             <TableCell>{u.rack_code ?? t("accInvNoRack")}</TableCell>
             <TableCell>{u.supplier_name ?? "-"}</TableCell>
             <Numbers row={u} />
+            <TableCell><HeldByCell unit={u} /></TableCell>
             <TableCell className="text-right whitespace-nowrap">
               <Button size="sm" variant="ghost" onClick={() => printing.printTools([u])} title={t("reprintLabel")}>
                 <Printer className="h-4 w-4" />
@@ -148,6 +160,8 @@ function UnitsTable({ units, printing, actions }: Readonly<{
 
 function ToolsList({ warehouseId, printing }: Readonly<{ warehouseId: number; printing: Printing }>) {
   const { t } = useTranslation();
+  const { isAdmin } = useCurrentUser();
+  const [reload, setReload] = useState(0);
   const [q, setQ] = useState("");
   const [rows, setRows] = useState<ReturnableSummaryRow[] | null>(null);
   const [open, setOpen] = useState<number | null>(null);
@@ -158,7 +172,12 @@ function ToolsList({ warehouseId, printing }: Readonly<{ warehouseId: number; pr
       returnableToolApi.summary(warehouseId, q.trim() || undefined).then(setRows).catch((e) => toast.error(errorText(e)));
     }, 250);
     return () => clearTimeout(timer);
-  }, [warehouseId, q]);
+  }, [warehouseId, q, reload]);
+
+  useEffect(() => {
+    if (open === null || reload === 0) return;
+    returnableToolApi.units(warehouseId, open).then(setUnits).catch((e) => toast.error(errorText(e)));
+  }, [reload]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toggle = (itemId: number) => {
     if (open === itemId) { setOpen(null); return; }
@@ -205,8 +224,13 @@ function ToolsList({ warehouseId, printing }: Readonly<{ warehouseId: number; pr
                   </TableRow>
                   {open === r.accessory_item_id && (
                     <TableRow>
-                      <TableCell colSpan={9} className="bg-muted/30">
-                        <UnitsTable units={units} printing={printing} />
+                      <TableCell colSpan={10} className="bg-muted/30">
+                        <UnitsTable units={units} printing={printing} actions={(u) => (
+                          <>
+                            <HistoryButton unit={u} />
+                            {isAdmin && <RetireButton unit={u} onDone={() => setReload((n) => n + 1)} />}
+                          </>
+                        )} />
                       </TableCell>
                     </TableRow>
                   )}
@@ -292,7 +316,7 @@ function AddTools({ warehouseId, printing }: Readonly<{ warehouseId: number; pri
 
   const undo = async (row: ReturnableAdded) => {
     try {
-      await returnableToolApi.undoAdd(row.movement_id);
+      await returnableToolApi.undo(row.movement_id);
       setSession((s) => s.filter((x) => x.movement_id !== row.movement_id));
       toast.success(t("toolsUndone"));
     } catch (e) {
@@ -434,8 +458,12 @@ export default function ReturnableTools() {
   const { warehouseId } = useWarehouse();
   const { can } = useCurrentUser();
   const canAdd = can("receive_accessories");
+  const canMove = can("issue_accessories");
   const [params, setParams] = useSearchParams();
-  const tab: Tab = params.get("tab") === "add" && canAdd ? "add" : "list";
+  const allowed = (x: Tab) => (x === "add" ? canAdd : x === "line" ? canMove : true);
+  const requested = params.get("tab") as Tab | null;
+  const tab: Tab = requested && TABS.includes(requested) && allowed(requested) ? requested : "list";
+  const racks = useRacks(warehouseId);
   const printing = usePackLabelPrinter();
 
   const setTab = useCallback((next: string) => {
@@ -467,14 +495,20 @@ export default function ReturnableTools() {
 
           {warehouseId !== null && (
             <Tabs value={tab} onValueChange={setTab}>
-              <TabsList>
+              <TabsList className="flex-wrap h-auto">
                 <TabsTrigger value="list">{t("toolsTabList")}</TabsTrigger>
                 {canAdd && <TabsTrigger value="add">{t("toolsTabAdd")}</TabsTrigger>}
+                {canMove && <TabsTrigger value="line">{t("toolsTabLine")}</TabsTrigger>}
+                <TabsTrigger value="lines">{t("toolsTabByLine")}</TabsTrigger>
+                <TabsTrigger value="lost">{t("toolsTabLost")}</TabsTrigger>
               </TabsList>
               <TabsContent value="list"><ToolsList warehouseId={warehouseId} printing={printing} /></TabsContent>
               {canAdd && (
                 <TabsContent value="add"><AddTools warehouseId={warehouseId} printing={printing} /></TabsContent>
               )}
+              {canMove && <TabsContent value="line"><LineSession warehouseId={warehouseId} racks={racks} /></TabsContent>}
+              <TabsContent value="lines"><ByLine warehouseId={warehouseId} /></TabsContent>
+              <TabsContent value="lost"><LostRetired warehouseId={warehouseId} /></TabsContent>
             </Tabs>
           )}
         </main>

@@ -16,6 +16,8 @@ const TrimLookupWidget = lazy(() => import("./accessory/TrimLookupWidget"));
 const NeedsAttentionWidget = lazy(() => import("./accessory/NeedsAttentionWidget"));
 const ShortagesWidget = lazy(() => import("./accessory/ShortagesWidget"));
 const JobOrderBalancesWidget = lazy(() => import("./accessory/JobOrderBalancesWidget"));
+// Item 34.
+const ToolsOutTooLongWidget = lazy(() => import("./accessory/ToolsOutTooLongWidget"));
 
 /**
  * Dashboard widgets per warehouse type. Types are developed one at a time —
@@ -62,7 +64,8 @@ export const widgetRegistry: Record<WarehouseType, WidgetDefinition[]> = {
   RMG: [],
   // Accessory dashboard (lg+), 2 columns, rows sized by their content, the
   // page scrolls (item 24): trim lookup + needs attention, then shortages +
-  // job order balances (fixed height, the list scrolls), the calendar and
+  // job order balances (fixed height, the list scrolls), tools out too long
+  // (item 34, same height), the calendar and
   // open receipts full width.
   // Everything hides while FEATURE_ACCESSORIES is off; shortages and JO
   // balances need `operations` (Viewer has none).
@@ -94,6 +97,13 @@ export const widgetRegistry: Record<WarehouseType, WidgetDefinition[]> = {
       gridClass: "lg:h-96",
       module: "material_requests",
       permission: "operations",
+    },
+    {
+      id: "accessory-tools-out-too-long",
+      component: ToolsOutTooLongWidget,
+      size: "md",
+      gridClass: "lg:h-96",
+      module: "returnable_tools",
     },
     {
       id: "accessory-expected-deliveries-calendar",

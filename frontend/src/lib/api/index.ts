@@ -316,4 +316,12 @@ export {
   type ReturnableAddIn,
   type ReturnableAdded,
   type ReturnableSummaryRow,
+  type ReturnableHeld,
+  type ProductionLine,
+  type ReturnableMovement,
+  type ReturnableMovementType,
+  type ReturnableRetired,
+  type ReturnableLineHoldings,
+  type ReturnableLineTool,
+  type ReturnableOverdue,
 } from './returnable-tools';
