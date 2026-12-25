@@ -17,6 +17,7 @@ export interface UndyedInventoryRollDetail {
   received_date?: string | null;
   issued_date?: string | null;
   rack_id?: number | null;
+  warehouse_id?: number | null;
   rack_code?: string | null;
   quality_grade?: string | null;
   defect_points?: number | null;
@@ -63,6 +64,7 @@ export interface UndyedFabricRoll {
   length?: number | null;
   status: string;
   rack_id?: number | null;
+  warehouse_id?: number | null;
   supplier?: string | null;
   received_date?: string | null;
   remarks?: string | null;
@@ -84,6 +86,7 @@ export interface UndyedFabricRollCreate {
   length?: number | null;
   status?: string;
   rack_id?: number | null;
+  warehouse_id?: number | null;
   supplier?: string | null;
   received_date?: string | null;
   remarks?: string | null;

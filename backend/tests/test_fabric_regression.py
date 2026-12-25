@@ -211,7 +211,8 @@ def test_ingestion_without_a_delivery_is_not_blocked(client, mgr, fab):
 
 def test_remnant_needs_an_issued_original(client, mgr, fab):
     original = _dyed(client, mgr, fab, weight=10)
-    body = {"client_fabric_code_id": fab.code.id, "weight": 3, "original_roll_id": original["id"]}
+    body = {"client_fabric_code_id": fab.code.id, "weight": 3, "original_roll_id": original["id"],
+            "warehouse_id": fab.wh.id}
     r = client.post("/api/v1/dyed-fabric-rolls/", json=body, headers=mgr)
     assert r.status_code == 400
     assert "must be issued" in r.json()["detail"]
@@ -290,7 +291,8 @@ def test_receipt_with_material_request_only_takes_requested_codes(client, db, mg
     assert r.status_code == 201, r.text
 
     wrong = client.post("/api/v1/dyed-fabric-rolls/",
-                        json={"client_fabric_code_id": other_code.id, "weight": 5}, headers=mgr).json()
+                        json={"client_fabric_code_id": other_code.id, "weight": 5, "warehouse_id": fab.wh.id},
+                        headers=mgr).json()
     r = _scan(client, mgr, "internal", rid, dyed_id=wrong["id"])
     assert r.status_code == 400 and "does not match" in r.json()["detail"]
 

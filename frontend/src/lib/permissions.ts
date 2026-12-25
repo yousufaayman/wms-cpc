@@ -11,6 +11,7 @@ export type Permission =
   | "warehouse_racks"
   | "logical_locations"
   | "analytics"
+  | "assign_racks"
   | "operations"
   // Accessory warehouse (see authz.py for what each covers)
   | "manage_accessory_items"
@@ -25,6 +26,7 @@ const ROLE_PERMISSIONS: Record<WmsRole, Set<Permission>> = {
   W_Manager: new Set<Permission>([
     "create_receipts",
     "ingest_fabric",
+    "assign_racks",
     "manage_expected_deliveries",
     "warehouse_racks",
     "logical_locations",
@@ -39,6 +41,7 @@ const ROLE_PERMISSIONS: Record<WmsRole, Set<Permission>> = {
   W_Worker: new Set<Permission>([
     "create_receipts",
     "ingest_fabric",
+    "assign_racks",
     "operations",
     "receive_accessories",
     "issue_accessories",

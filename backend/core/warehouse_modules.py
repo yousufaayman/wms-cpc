@@ -34,6 +34,7 @@ WAREHOUSE_MODULES = {
         "expected_deliveries": None,
         "material_requests": None,
         "fabric_rolls": None,
+        "rack_assignment": None,
         "warehouse_racks": None,
         "logical_locations": None,
         "analytics": None,
@@ -48,6 +49,7 @@ WAREHOUSE_MODULES = {
         "pack_operations": "accessories",
         "accessory_items": "accessories",
         "returnable_tools": "accessories",
+        "rack_assignment": "accessories",
         "needle_exchange": "needles",
         "receipts": "accessories",
         "expected_deliveries": "accessories",
@@ -126,6 +128,24 @@ def ensure_rack_module(db: Session, rack_id: Optional[int], module: str) -> None
     if rack is None:
         raise HTTPException(status_code=404, detail="Rack not found")
     ensure_module(db, rack.warehouse_id, module)
+
+
+def roll_warehouse(db: Session, warehouse_id: Optional[int], rack_id: Optional[int],
+                   module: str = "fabric_rolls") -> int:
+    """Which warehouse a roll being saved is in (item 31). On a rack = the
+    rack's warehouse (a different `warehouse_id` is refused); no rack = the
+    given warehouse, which is then required. Either way it must have `module`."""
+    if rack_id is not None:
+        rack = db.get(models.WarehouseRack, rack_id)
+        if rack is None:
+            raise HTTPException(status_code=404, detail="Rack not found")
+        if warehouse_id is not None and warehouse_id != rack.warehouse_id:
+            raise HTTPException(status_code=400, detail="The rack is in another warehouse")
+        warehouse_id = rack.warehouse_id
+    if warehouse_id is None:
+        raise HTTPException(status_code=400, detail="Pick the warehouse the roll is in")
+    ensure_module(db, warehouse_id, module)
+    return warehouse_id
 
 
 def ensure_receipt_line_kind(db: Session, receipt_kind: str, receipt_id: int, line_kind: str) -> None:

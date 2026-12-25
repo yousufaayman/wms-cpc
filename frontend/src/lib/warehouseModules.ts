@@ -23,6 +23,7 @@ export type WarehouseModule =
   | "pack_operations"
   | "accessory_items"
   | "returnable_tools"
+  | "rack_assignment"
   | "needle_exchange";
 
 type Feature = keyof Features;
@@ -37,6 +38,7 @@ export const WAREHOUSE_MODULES: Record<WarehouseType, Partial<Record<WarehouseMo
     expected_deliveries: null,
     material_requests: null,
     fabric_rolls: null,
+    rack_assignment: null,
     warehouse_racks: null,
     logical_locations: null,
     analytics: null,
@@ -50,6 +52,7 @@ export const WAREHOUSE_MODULES: Record<WarehouseType, Partial<Record<WarehouseMo
     pack_operations: "accessories",
     accessory_items: "accessories",
     returnable_tools: "accessories",
+    rack_assignment: "accessories",
     needle_exchange: "needles",
     receipts: "accessories",
     expected_deliveries: "accessories",
