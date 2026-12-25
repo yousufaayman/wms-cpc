@@ -29,6 +29,11 @@ nothing), `POST /import/confirm` (same file; creates every row or none),
 Merge duplicates (item 23, admin only): `GET /{id}/merge-preview?keep_item_id=`
 says what merging item `id` into the kept item would move and what blocks
 it; `POST /{id}/merge` does it (rules in `domains/accessories/item_merge.py`).
+
+Count by weight (item 32): `count_by_weight` / `weight_tolerance_pct` on the
+item (the tolerance is admin only); `GET /{id}/weight-samples` = its reference
+samples, newest first; `POST /{id}/weight-samples` weighs a new one
+(`receive_accessories`). Rules in `domains/accessories/weighing.py`.
 """
 from typing import Annotated, List, Optional
 
@@ -37,11 +42,11 @@ from sqlalchemy.orm import Session
 
 from backend import models
 from backend.api.v1.endpoints.analytics import _LANG_PATTERN, _xlsx_response
-from backend.core.authz import PERM_MANAGE_ACCESSORY_ITEMS, ensure_admin
+from backend.core.authz import PERM_MANAGE_ACCESSORY_ITEMS, PERM_RECEIVE_ACCESSORIES, ensure_admin
 from backend.core.deps import get_db, require_permission
 from backend.crud import accessory_item_import as item_import
 from backend.crud import accessory_items as crud
-from backend.domains.accessories import item_merge, uom
+from backend.domains.accessories import item_merge, uom, weighing
 from backend.schemas import (
     AccessoryItem,
     AccessoryItemCreate,
@@ -61,6 +66,8 @@ from backend.schemas import (
     AccessoryItemUnit,
     AccessoryItemUpdate,
     AccessoryVariantCreate,
+    AccessoryWeightSample,
+    AccessoryWeightSampleIn,
     UomConversion,
     UomConversionCreate,
 )
@@ -142,12 +149,36 @@ def get_item(item_id: int, db: Session = Depends(get_db)):
 
 @router.post("/", response_model=AccessoryItem, status_code=status.HTTP_201_CREATED)
 def create_item(payload: AccessoryItemCreate, db: Session = Depends(get_db), user=Depends(_can_manage)):
+    if payload.weight_tolerance_pct is not None:
+        ensure_admin(db, user)  # item 32: the tolerance is admin only
     return crud.create_item(db, payload, user_id=user.id)
 
 
 @router.patch("/{item_id}", response_model=AccessoryItem)
-def update_item(item_id: int, payload: AccessoryItemUpdate, db: Session = Depends(get_db), _user=Depends(_can_manage)):
+def update_item(item_id: int, payload: AccessoryItemUpdate, db: Session = Depends(get_db), user=Depends(_can_manage)):
+    if "weight_tolerance_pct" in payload.model_fields_set:
+        current = crud.get_item_or_404(db, item_id).weight_tolerance_pct
+        if payload.weight_tolerance_pct != current:
+            ensure_admin(db, user)  # item 32: the tolerance is admin only
     return crud.update_item(db, item_id, payload)
+
+
+@router.get("/{item_id}/weight-samples", response_model=List[AccessoryWeightSample])
+def list_weight_samples(item_id: int, db: Session = Depends(get_db)):
+    """Item 32: reference samples, newest first (the first is the reference)."""
+    crud.get_item_or_404(db, item_id)
+    return weighing.samples(db, item_id)
+
+
+@router.post("/{item_id}/weight-samples", response_model=AccessoryWeightSample, status_code=status.HTTP_201_CREATED)
+def add_weight_sample(item_id: int, payload: AccessoryWeightSampleIn, db: Session = Depends(get_db),
+                      user=Depends(require_permission(PERM_RECEIVE_ACCESSORIES))):
+    """Item 32: weigh a new reference sample; the login is who measured it."""
+    item = crud.get_item_or_404(db, item_id)
+    sample = weighing.add_sample(db, user.id, item, payload.sample_qty, payload.sample_weight_kg, payload.note)
+    db.commit()
+    db.refresh(sample)
+    return sample
 
 
 @router.get("/{item_id}/units", response_model=List[AccessoryItemUnit])

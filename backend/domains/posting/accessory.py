@@ -81,6 +81,10 @@ class LedgerLine:
     # this issue / return counts against. Needs the row's job order, and the
     # requirement must be for that job order and the pack's item (also a DB FK).
     jo_requirement_id: Optional[int] = None
+    # Item 32: the quantity was estimated from this weight with this sample
+    # (count-by-weight items; both or neither).
+    weighed_kg: Optional[Decimal] = None
+    weight_sample_id: Optional[int] = None
 
 
 @dataclass
@@ -92,6 +96,8 @@ class NewPack:
     expected_delivery_item_id: Optional[int] = None
     supplier_type: Optional[str] = None
     client_supplier_id: Optional[int] = None
+    weighed_kg: Optional[Decimal] = None  # item 32
+    weight_sample_id: Optional[int] = None
 
 
 def _bad(detail: str, code: int = status.HTTP_400_BAD_REQUEST) -> HTTPException:
@@ -258,6 +264,8 @@ def post(
             job_order_id=line.job_order_id,
             accessory_receipt_item_id=line.receipt_line_id,
             jo_requirement_id=line.jo_requirement_id,
+            weighed_kg=line.weighed_kg,
+            weight_sample_id=line.weight_sample_id,
             reversal_of=_reversal_of[i] if _reversal_of else None,
         ))
     for pack_id, pack in packs.items():
@@ -295,7 +303,9 @@ def receive(
         ))
     entry_type = "adjustment" if opening else "receipt"
     posting = post(db, actor_id, [
-        LedgerLine(pack_id=p.id, entry_type=entry_type, qty_delta=new.qty) for p, new in zip(packs, new_packs)
+        LedgerLine(pack_id=p.id, entry_type=entry_type, qty_delta=new.qty,
+                   weighed_kg=new.weighed_kg, weight_sample_id=new.weight_sample_id)
+        for p, new in zip(packs, new_packs)
     ], reason=OPENING_REASON if opening else None)
     return posting, packs
 

@@ -40,7 +40,7 @@ from sqlalchemy import and_, func, literal, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from backend.domains.accessories import item_codes, variants
+from backend.domains.accessories import item_codes, variants, weighing
 from backend.domains.accessories.normalize import normalize_code
 from backend.models import (
     AccessoryCategory,
@@ -316,7 +316,19 @@ def build_item(db: Session, payload: AccessoryItemCreate, user_id: int) -> Acces
         raise _bad("Category not found", status.HTTP_404_NOT_FOUND)
     if not category.active:
         raise _bad(f"Category {category.code} is switched off")
-    ensure_whole_unit_for_tools(category, _active_uom(db, payload.base_uom_id))
+    base_uom = _active_uom(db, payload.base_uom_id)
+    ensure_whole_unit_for_tools(category, base_uom)
+    # Item 32: blank = the category's default, which never applies to KG
+    # items or tools (asking for it explicitly there is refused).
+    count_by_weight = payload.count_by_weight
+    if count_by_weight is None:
+        count_by_weight = bool(category.default_count_by_weight and base_uom.code != weighing.WEIGHT_UNIT
+                               and not category.tracked)
+    elif count_by_weight:
+        if base_uom.code == weighing.WEIGHT_UNIT:
+            raise _bad("Items counted in KG can't count by weight")
+        if category.tracked:
+            raise _bad("Returnable tools can't count by weight")
 
     client_code = None
     if payload.client_id is not None:
@@ -330,7 +342,8 @@ def build_item(db: Session, payload: AccessoryItemCreate, user_id: int) -> Acces
         raise _bad(str(exc)) from exc
 
     item = AccessoryItem(
-        **payload.model_dump(exclude={"refs"}),
+        **payload.model_dump(exclude={"refs", "count_by_weight"}),
+        count_by_weight=count_by_weight,
         code=item_codes.next_code(db, prefix, category.id, category.code),
         created_by=user_id,
     )
@@ -368,6 +381,7 @@ def update_item(db: Session, item_id: int, payload: AccessoryItemUpdate) -> Acce
 
     if changes.get("active") and item.merged_into_id is not None:
         raise _bad(f"{item.code} was merged into {item.merged_into_code}: it stays switched off")
+    _weight_changes(db, item, changes)
 
     new_values = changes.pop("variable_values", None)
     if item.parent_template is not None:
@@ -396,6 +410,29 @@ def update_item(db: Session, item_id: int, payload: AccessoryItemUpdate) -> Acce
     _commit_variant(db)
     db.refresh(item)
     return item
+
+
+def _weight_changes(db: Session, item: AccessoryItem, changes: dict) -> None:
+    """Item 32: count by weight / tolerance in an update. A null switch means
+    "leave it"; a variant follows its template (the same value sent back is
+    fine); KG items and tools can't weigh. Who may change the tolerance is
+    checked by the endpoint (admin only)."""
+    if changes.get("count_by_weight", ...) is None:
+        changes.pop("count_by_weight", None)
+    if item.parent_template_id is not None:
+        for field in ("count_by_weight", "weight_tolerance_pct"):
+            if field in changes:
+                if changes[field] != getattr(item, field):
+                    raise _bad("A variant follows its base item: change count by weight on the base item")
+                changes.pop(field)
+        return
+    weighs = changes.get("count_by_weight", item.count_by_weight)
+    new_uom = changes.get("base_uom_id")
+    if weighs and new_uom is not None and new_uom != item.base_uom_id:
+        if _active_uom(db, new_uom).code == weighing.WEIGHT_UNIT:
+            raise _bad("Items counted in KG can't count by weight")
+    if changes.get("count_by_weight"):
+        weighing.check_switch(item, True)
 
 
 def list_item_conversions(db: Session, item_id: int) -> List[UomConversion]:
