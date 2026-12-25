@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from sqlalchemy import (
     Column,
     Integer,
@@ -309,6 +311,9 @@ class AccessoryCategory(Base):
     default_client_specific = Column(Boolean, nullable=False, server_default="false")
     tracked = Column(Boolean, nullable=False, server_default="false")
     individual = Column(Boolean, nullable=False, server_default="false")
+    # Item 32: new items of this category start with "count by weight" on
+    # (only pre-fills the item form; PKG is seeded on).
+    default_count_by_weight = Column(Boolean, nullable=False, server_default="false")
     active = Column(Boolean, nullable=False, server_default="true")
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
@@ -336,6 +341,11 @@ class AccessoryItem(Base):
         # Item 23: a merged duplicate is switched off for good.
         CheckConstraint(
             "merged_into_id IS NULL OR (merged_into_id <> id AND NOT active)", name="ck_accessory_items_merged"
+        ),
+        # Item 32: NULL = the default (3%).
+        CheckConstraint(
+            "weight_tolerance_pct IS NULL OR (weight_tolerance_pct > 0 AND weight_tolerance_pct <= 100)",
+            name="ck_accessory_items_weight_tolerance",
         ),
         Index("ix_accessory_items_parent_template", "parent_template_id"),
         Index("ix_accessory_items_merged_into", "merged_into_id"),
@@ -380,6 +390,11 @@ class AccessoryItem(Base):
     merged_into_id = Column(
         BigInteger, ForeignKey("core.accessory_items.id", ondelete=_ON_DELETE_RESTRICT), nullable=True
     )
+    # Item 32: counted by weight (weight -> pieces through a reference sample,
+    # `domains/accessories/weighing.py`). Stock stays in the base unit. A
+    # variant follows its template's switch and tolerance (see `weighs`).
+    count_by_weight = Column(Boolean, nullable=False, server_default="false")
+    weight_tolerance_pct = Column(NUMERIC(5, 2), nullable=True)
 
     category = relationship("AccessoryCategory", foreign_keys=[category_id])
     client = relationship("Client", foreign_keys=[client_id])
@@ -419,6 +434,18 @@ class AccessoryItem(Base):
     @property
     def template_code(self):
         return self.parent_template.code if self.parent_template is not None else None
+
+    @property
+    def weighs(self) -> bool:
+        """Item 32: counted by weight (a variant: its template's switch)."""
+        owner = self.parent_template if self.parent_template is not None else self
+        return bool(owner.count_by_weight)
+
+    @property
+    def tolerance_pct(self):
+        """Item 32: the tolerance that applies (a variant: its template's; None = default)."""
+        owner = self.parent_template if self.parent_template is not None else self
+        return owner.weight_tolerance_pct
 
     @property
     def client_refs(self):
@@ -482,6 +509,42 @@ AccessoryItem.variant_count = column_property(
     .correlate_except(_variant)
     .scalar_subquery()
 )
+
+
+class AccessoryWeightSample(Base):
+    """Item 32: a reference sample of a count-by-weight item, e.g. 100 PCS
+    weigh 1.85 kg. The newest one is the reference; older ones stay as
+    history. Weight per piece = sample_weight_kg / sample_qty (not stored)."""
+    __tablename__ = "accessory_weight_samples"
+    __table_args__ = (
+        CheckConstraint("sample_qty > 0", name="ck_accessory_weight_samples_qty"),
+        CheckConstraint("sample_weight_kg > 0", name="ck_accessory_weight_samples_weight"),
+        Index("ix_accessory_weight_samples_item", "accessory_item_id", "measured_at"),
+        {"schema": "core"},
+    )
+
+    id = Column(BigInteger, primary_key=True)
+    accessory_item_id = Column(
+        BigInteger, ForeignKey("core.accessory_items.id", ondelete=_ON_DELETE_RESTRICT), nullable=False
+    )
+    sample_qty = Column(NUMERIC(14, 4), nullable=False)  # in the item's base unit
+    sample_weight_kg = Column(NUMERIC(14, 4), nullable=False)
+    measured_by = Column(Integer, ForeignKey(_FK_USERS, ondelete=_ON_DELETE_RESTRICT), nullable=False)
+    measured_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    note = Column(String(200), nullable=True)
+
+    measurer = relationship("User", foreign_keys=[measured_by], lazy="selectin")
+
+    @property
+    def measured_by_name(self):
+        return self.measurer.username if self.measurer is not None else None
+
+    @property
+    def weight_per_piece_kg(self):
+        return (self.sample_weight_kg / self.sample_qty).quantize(Decimal("0.000001"))
+
+    def __repr__(self):
+        return f"<AccessoryWeightSample item={self.accessory_item_id} {self.sample_qty}={self.sample_weight_kg}kg>"
 
 
 class AccessoryItemField(Base):
@@ -1501,6 +1564,11 @@ class AccessoryPack(Base):
         return self.item.base_uom.code
 
     @property
+    def item_weighs(self) -> bool:
+        """Item 32: its item is counted by weight (the issue screen offers the calculator)."""
+        return self.item.weighs
+
+    @property
     def client_id(self):
         return self.item.client_id
 
@@ -1651,6 +1719,12 @@ class AccessoryLedgerEntry(Base):
         CheckConstraint(
             "jo_requirement_id IS NULL OR job_order_id IS NOT NULL", name="ck_accessory_ledger_jo_requirement"
         ),
+        # Item 32: a weighed row has both its weight and the sample used.
+        CheckConstraint(
+            "(weighed_kg IS NULL) = (weight_sample_id IS NULL) AND (weighed_kg IS NULL OR weighed_kg > 0)",
+            name="ck_accessory_ledger_weighed",
+        ),
+        Index("ix_accessory_ledger_weight_sample", "weight_sample_id"),
         Index("ix_accessory_ledger_jo_requirement", "jo_requirement_id"),
         Index("ix_accessory_ledger_pack", "pack_id", "id"),
         Index("ix_accessory_ledger_posting", "posting_id"),
@@ -1676,6 +1750,11 @@ class AccessoryLedgerEntry(Base):
     reversal_of = Column(BigInteger, ForeignKey("wms.accessory_ledger.id", ondelete=_ON_DELETE_RESTRICT), nullable=True)
     # Item 19: the JO requirement line this issue / return counts against
     jo_requirement_id = Column(BigInteger, nullable=True)
+    # Item 32: the quantity was estimated from this weight with this sample.
+    weighed_kg = Column(NUMERIC(14, 4), nullable=True)
+    weight_sample_id = Column(
+        BigInteger, ForeignKey("core.accessory_weight_samples.id", ondelete=_ON_DELETE_RESTRICT), nullable=True
+    )
 
     posting = relationship("AccessoryPosting", back_populates="entries")
     job_order = relationship("JobOrder", foreign_keys=[job_order_id])

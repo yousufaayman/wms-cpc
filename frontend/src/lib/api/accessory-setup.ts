@@ -48,6 +48,7 @@ export interface AccessoryCategory {
   default_client_specific: boolean;
   tracked: boolean; // item 33: returnable tools (in / out), not trims
   individual: boolean; // one label per piece (needs tracked)
+  default_count_by_weight?: boolean; // item 32: new items start counted by weight
   active: boolean;
 }
 
@@ -59,6 +60,7 @@ export interface AccessoryCategoryCreate {
   default_client_specific?: boolean;
   tracked?: boolean;
   individual?: boolean;
+  default_count_by_weight?: boolean;
 }
 
 export type AccessoryCategoryUpdate = Partial<Omit<AccessoryCategory, 'id' | 'code'>>;

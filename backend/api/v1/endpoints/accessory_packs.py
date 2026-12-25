@@ -91,11 +91,11 @@ def receive_packs(
     """Make `pack_count` packs of the item, each with its `receipt` row, and
     link each to a delivery line (picked, or matched). Returns the packs,
     newest last, each with `delivery_id` / `batch_no` (null = no delivery)."""
-    posting, packs = receiving.receive_packs(db, current_user.id, payload)
+    posting, packs, weighed = receiving.receive_packs(db, current_user.id, payload)
     db.commit()
     for pack in packs:
         db.refresh(pack)
-    return {"posting_id": posting.id, "packs": packs}
+    return {"posting_id": posting.id, "packs": packs, **weighed}
 
 
 @router.post("/receive/{posting_id}/undo", response_model=AccessoryPosting, status_code=status.HTTP_201_CREATED)

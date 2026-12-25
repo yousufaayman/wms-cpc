@@ -257,6 +257,8 @@ class AccessoryCategoryCreate(BaseModel):
     # Returnable tools (item 33): tracked = in / out, individual = one label per piece.
     tracked: bool = False
     individual: bool = False
+    # Item 32: new items of this category start counted by weight.
+    default_count_by_weight: bool = False
 
     _norm_code = field_validator("code", mode="before")(_upper_code)
     _norm_names = field_validator("name_en", "name_ar", mode="before")(_strip)
@@ -268,6 +270,7 @@ class AccessoryCategoryUpdate(BaseModel):
     default_client_specific: Optional[bool] = None
     tracked: Optional[bool] = None
     individual: Optional[bool] = None
+    default_count_by_weight: Optional[bool] = None
     active: Optional[bool] = None
 
     _norm_names = field_validator("name_en", "name_ar", mode="before")(_strip)
@@ -281,6 +284,7 @@ class AccessoryCategory(BaseModel):
     default_client_specific: bool
     tracked: bool = False
     individual: bool = False
+    default_count_by_weight: bool = False
     active: bool
 
     class Config:
@@ -354,6 +358,9 @@ class AccessoryItemCreate(BaseModel):
     base_uom_id: int
     # A new item needs at least one client or supplier code (item 9).
     refs: List[AccessoryItemRefIn] = Field(..., min_length=1)
+    # Item 32: None = the category's default. The tolerance is admin only.
+    count_by_weight: Optional[bool] = None
+    weight_tolerance_pct: Optional[Decimal] = Field(None, gt=0, le=100)
 
     _norm_desc = field_validator("description", mode="before")(_strip)
     _norm_opt = field_validator("color", "size", mode="before")(_blank_to_none)
@@ -367,6 +374,9 @@ class AccessoryItemUpdate(BaseModel):
     active: Optional[bool] = None
     # Variants only: the full new set of values (blank = leave a line empty).
     variable_values: Optional[Dict[str, Optional[str]]] = None
+    # Item 32. Tolerance: admin only; send null to go back to the default (3%).
+    count_by_weight: Optional[bool] = None
+    weight_tolerance_pct: Optional[Decimal] = Field(None, gt=0, le=100)
 
     _norm_desc = field_validator("description", mode="before")(_strip)
     _norm_opt = field_validator("color", "size", mode="before")(_blank_to_none)
@@ -454,6 +464,34 @@ class AccessoryItem(BaseModel):
     # Item 23: set when this item was a duplicate merged into another one
     merged_into_id: Optional[int] = None
     merged_into_code: Optional[str] = None
+    # Item 32: own switch / tolerance; `weighs` / `tolerance_pct` = what applies
+    # (a variant: its template's; tolerance None = the default 3%)
+    count_by_weight: bool = False
+    weight_tolerance_pct: Optional[Decimal] = None
+    weighs: bool = False
+    tolerance_pct: Optional[Decimal] = None
+
+    class Config:
+        from_attributes = True
+
+
+class AccessoryWeightSampleIn(BaseModel):
+    """Item 32: a reference sample: `sample_qty` (base unit) weighs `sample_weight_kg`."""
+    sample_qty: Decimal = Field(..., gt=0)
+    sample_weight_kg: Decimal = Field(..., gt=0)
+    note: Optional[str] = Field(None, max_length=200)
+
+
+class AccessoryWeightSample(BaseModel):
+    id: int
+    accessory_item_id: int
+    sample_qty: Decimal
+    sample_weight_kg: Decimal
+    weight_per_piece_kg: Decimal
+    measured_by: int
+    measured_by_name: Optional[str] = None
+    measured_at: datetime
+    note: Optional[str] = None
 
     class Config:
         from_attributes = True
@@ -538,6 +576,7 @@ class AccessoryPack(BaseModel):
     value_lines: List[AccessoryValueLine] = []
     uom_code: str
     client_id: Optional[int] = None
+    item_weighs: bool = False  # item 32: its item is counted by weight
     # Item 17: the delivery the pack was received on, and its batch ("B-12",
     # = the delivery number; None for a pack on no delivery)
     delivery_id: Optional[int] = None
@@ -561,6 +600,8 @@ class AccessoryLedgerEntry(BaseModel):
     accessory_receipt_item_id: Optional[int] = None
     reversal_of: Optional[int] = None
     jo_requirement_id: Optional[int] = None  # item 19
+    weighed_kg: Optional[Decimal] = None  # item 32: counted by weight
+    weight_sample_id: Optional[int] = None
     internal_receipt_id: Optional[int] = None  # item 20: the issue receipt
     over_issue_reason: Optional[str] = None  # item 20
     is_reversed: bool
@@ -682,13 +723,32 @@ class AccessoryReceiveIn(BaseModel):
     rack_id: Optional[int] = None  # None = put away later
     expected_delivery_item_id: Optional[int] = None
     pack_count: int = Field(1, ge=1, le=200)
-    qty_per_pack: Decimal = Field(..., gt=0)
+    # Counted items: the quantity per pack (required). Count-by-weight items
+    # (item 32): leave it out and send `pack_weights_kg` (one per pack; the
+    # number of packs is its length) + a sample: `new_sample`, or
+    # `weight_sample_id` of a sample of this item taken today.
+    qty_per_pack: Optional[Decimal] = Field(None, gt=0)
     uom_id: Optional[int] = None
+    pack_weights_kg: Optional[List[Decimal]] = Field(None, min_length=1, max_length=200)
+    new_sample: Optional[AccessoryWeightSampleIn] = None
+    weight_sample_id: Optional[int] = None
+
+
+class AccessoryToleranceWarning(BaseModel):
+    """Item 32: the weighed estimate is more than the tolerance away from what
+    the delivery line(s) still expected. A warning only; nothing is blocked."""
+    expected: Decimal
+    estimated: Decimal
+    difference: Decimal
+    difference_pct: Decimal
+    tolerance_pct: Decimal
 
 
 class AccessoryReceiveOut(BaseModel):
     posting_id: int  # one posting per Add; Undo cancels it
     packs: List[AccessoryPack]
+    weight_sample: Optional[AccessoryWeightSample] = None  # item 32: the sample used
+    tolerance_warning: Optional[AccessoryToleranceWarning] = None
 
 
 # ── Pack operations (item 21): returns, split, merge, reclassify ────────────

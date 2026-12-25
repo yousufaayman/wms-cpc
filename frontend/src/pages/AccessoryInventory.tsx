@@ -526,6 +526,9 @@ function PackDialog({ pack, onClose }: Readonly<{ pack: AccessoryPack | null; on
                     </TableCell>
                     <TableCell className="text-right" dir="ltr">
                       {Number(e.qty_delta) > 0 ? "+" : ""}{fmtQty(e.qty_delta)}
+                      {e.weighed_kg && (
+                        <div className="text-xs text-muted-foreground">{t("cbwWeighed")} {fmtQty(e.weighed_kg)} kg</div>
+                      )}
                     </TableCell>
                     <TableCell className="text-right" dir="ltr">{e.balance === null ? "" : fmtQty(e.balance)}</TableCell>
                     <TableCell>{e.job_order_number ?? ""}</TableCell>
