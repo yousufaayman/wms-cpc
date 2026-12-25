@@ -472,6 +472,7 @@ const FabricRolls = () => {
         supplier: supplierName() ?? undefined,
         received_date: new Date().toISOString(),
         rack_id: resolvedRack?.id ?? undefined,
+        warehouse_id: warehouseId,
         original_roll_id: lockedDetails.originalRollId ?? undefined,
       });
       setSessionRolls((prev) => [roll, ...prev]);

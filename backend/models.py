@@ -848,6 +848,7 @@ class DyedFabricRoll(Base):
     __tablename__ = "dyed_fabric_rolls"
     __table_args__ = (
         CheckConstraint("status IN ('in', 'out')", name="ck_dyed_fabric_rolls_status"),
+        Index("ix_dyed_fabric_rolls_warehouse_rack", "warehouse_id", "rack_id"),
         {"schema": "wms"},
     )
 
@@ -860,6 +861,10 @@ class DyedFabricRoll(Base):
     length = Column(NUMERIC(8, 2), nullable=True)
     status = Column(String(3), nullable=False, default="in")
     rack_id = Column(Integer, ForeignKey(_FK_RACKS, onupdate="CASCADE", ondelete=_ON_DELETE_SET_NULL), nullable=True)
+    # The warehouse the roll is in (item 31). Set at ingestion, also when no
+    # rack is picked yet; the rack's warehouse once it is on a rack. NULL is
+    # allowed: old rolls may have none (Assign to Rack fills it in).
+    warehouse_id = Column(Integer, ForeignKey(_FK_WAREHOUSES, ondelete="RESTRICT"), nullable=True)
     defect_points = Column(Integer, nullable=True, default=0)
     quality_grade = Column(String(20), nullable=True)
     received_date = Column(TIMESTAMP, nullable=True)
@@ -887,6 +892,7 @@ class UndyedFabricRoll(Base):
     __tablename__ = "undyed_fabric_rolls"
     __table_args__ = (
         CheckConstraint("status IN ('in', 'out')", name="ck_undyed_fabric_rolls_status"),
+        Index("ix_undyed_fabric_rolls_warehouse_rack", "warehouse_id", "rack_id"),
         {"schema": "wms"},
     )
 
@@ -900,6 +906,10 @@ class UndyedFabricRoll(Base):
     length = Column(NUMERIC(8, 2), nullable=True)
     status = Column(String(3), nullable=False, default="in")
     rack_id = Column(Integer, ForeignKey(_FK_RACKS, onupdate="CASCADE", ondelete=_ON_DELETE_SET_NULL), nullable=True)
+    # The warehouse the roll is in (item 31). Set at ingestion, also when no
+    # rack is picked yet; the rack's warehouse once it is on a rack. NULL is
+    # allowed: old rolls may have none (Assign to Rack fills it in).
+    warehouse_id = Column(Integer, ForeignKey(_FK_WAREHOUSES, ondelete="RESTRICT"), nullable=True)
     defect_points = Column(Integer, nullable=True, default=0)
     quality_grade = Column(String(20), nullable=True)
     received_date = Column(TIMESTAMP, nullable=True)

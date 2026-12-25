@@ -328,6 +328,7 @@ const UndyedFabricRolls = () => {
         supplier: supplierName() ?? undefined,
         received_date: new Date().toISOString(),
         rack_id: resolvedRack?.id ?? undefined,
+        warehouse_id: warehouseId,
       };
       const roll = await undyedFabricRollApi.create(payload);
       setSessionRolls((prev) => [roll, ...prev]);

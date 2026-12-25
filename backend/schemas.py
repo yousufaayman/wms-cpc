@@ -1503,6 +1503,9 @@ class DyedFabricRollBase(BaseModel):
     length: Optional[float] = Field(None, ge=0)
     status: str = Field(default="in", pattern=_ROLL_STATUS_PATTERN)
     rack_id: Optional[int] = None
+    # The warehouse the roll is in (item 31). On create: required when no rack
+    # is given; with a rack it is the rack's warehouse.
+    warehouse_id: Optional[int] = None
     defect_points: Optional[int] = Field(None, ge=0)
     quality_grade: Optional[str] = Field(None, max_length=20)
     received_date: Optional[datetime] = None
@@ -1580,6 +1583,9 @@ class UndyedFabricRollBase(BaseModel):
     length: Optional[float] = Field(None, ge=0)
     status: str = Field(default="in", pattern=_ROLL_STATUS_PATTERN)
     rack_id: Optional[int] = None
+    # The warehouse the roll is in (item 31). On create: required when no rack
+    # is given; with a rack it is the rack's warehouse.
+    warehouse_id: Optional[int] = None
     defect_points: Optional[int] = Field(None, ge=0)
     quality_grade: Optional[str] = Field(None, max_length=20)
     received_date: Optional[datetime] = None
@@ -2415,3 +2421,34 @@ class ReturnableOverdueRow(ReturnableLineTool):
     phase_id: int
     phase_name: str
     days_out: int
+
+
+# ── Assign to Rack (item 31) ────────────────────────────────────────────────
+
+class RackAssignmentIn(BaseModel):
+    """One scan on the Assign to Rack page: put `barcode` on `rack_id`, or
+    take it off its rack (`rack_id: null`, used by Undo)."""
+    warehouse_id: int
+    rack_id: Optional[int] = None
+    barcode: str = Field(..., min_length=1, max_length=50)
+
+
+class RackPlaced(BaseModel):
+    """A roll, pack or tool as the page shows it."""
+    kind: str  # dyed_roll | undyed_roll | pack | tool
+    id: int
+    barcode: str
+    label: str
+    detail: Optional[str] = None
+    rack_id: Optional[int] = None
+    rack_code: Optional[str] = None
+
+
+class RackAssignmentOut(RackPlaced):
+    previous_rack_id: Optional[int] = None
+    previous_rack_code: Optional[str] = None
+
+
+class RackUnracked(BaseModel):
+    total: int
+    rows: List[RackPlaced]

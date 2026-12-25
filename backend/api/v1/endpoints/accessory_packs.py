@@ -1,8 +1,8 @@
 """Accessory packs (item 12): look packs up and move them between racks.
 `GET /stock` (item 14) = the Accessory Inventory roll-ups by item, client or rack.
 
-Reading needs any WMS role; moving needs `receive_accessories` (W_Manager,
-W_Worker: "receive packs, labels, move packs" in authz.py). The router is off
+Reading needs any WMS role; moving needs `assign_racks` (W_Manager,
+W_Worker; item 31, before that `receive_accessories`). The router is off
 (404) while FEATURE_ACCESSORIES is off (see api.py).
 
 Packs are only made together with their first ledger row: `POST /receive`
@@ -20,7 +20,7 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from backend import models
-from backend.core.authz import PERM_RECEIVE_ACCESSORIES
+from backend.core.authz import PERM_ASSIGN_RACKS, PERM_RECEIVE_ACCESSORIES
 from backend.core.deps import get_db, require_permission
 from backend.core.warehouse_modules import ensure_module
 from backend.crud import accessory_dashboard
@@ -154,7 +154,7 @@ def move_pack(
     pack_id: int,
     payload: AccessoryPackMoveIn,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(require_permission(PERM_RECEIVE_ACCESSORIES)),
+    current_user: models.User = Depends(require_permission(PERM_ASSIGN_RACKS)),
 ):
     """Put the pack on `rack_id`, or take it off its rack with `rack_id: null`."""
     pack = crud.get_pack_or_404(db, pack_id)
