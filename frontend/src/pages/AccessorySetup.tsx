@@ -66,6 +66,7 @@ const AccessorySetup = () => {
     code: "", name_en: "", name_ar: "", allows_decimals: false, active: true,
     from_uom_id: "", to_uom_id: "", factor: "",
     default_uom_id: "", default_client_specific: false, tracked: false, individual: false,
+    default_count_by_weight: false,
   });
 
   const uomById = useMemo(() => new Map(uoms.map((u) => [u.id, u])), [uoms]);
@@ -105,7 +106,7 @@ const AccessorySetup = () => {
     const blank = {
       code: "", name_en: "", name_ar: "", allows_decimals: false, active: true,
       from_uom_id: "", to_uom_id: "", factor: "", default_uom_id: "", default_client_specific: false,
-      tracked: false, individual: false,
+      tracked: false, individual: false, default_count_by_weight: false,
     };
     const e = next.editing;
     if (next.kind === "uom" && e) {
@@ -119,7 +120,7 @@ const AccessorySetup = () => {
       setForm({
         ...blank, code: c.code, name_en: c.name_en, name_ar: c.name_ar, active: c.active,
         default_uom_id: String(c.default_uom_id), default_client_specific: c.default_client_specific,
-        tracked: c.tracked, individual: c.individual,
+        tracked: c.tracked, individual: c.individual, default_count_by_weight: !!c.default_count_by_weight,
       });
     } else {
       setForm(blank);
@@ -169,6 +170,7 @@ const AccessorySetup = () => {
         const common = {
           ...names, default_uom_id: Number(form.default_uom_id), default_client_specific: form.default_client_specific,
           tracked: form.tracked, individual: form.tracked && form.individual,
+          default_count_by_weight: !form.tracked && form.default_count_by_weight,
         };
         if (dialog.editing) await accessoryCategoryApi.update(dialog.editing.id, { ...common, active: form.active });
         else await accessoryCategoryApi.create({ ...common, code: form.code.trim().toUpperCase() });
@@ -257,6 +259,7 @@ const AccessorySetup = () => {
                             <TableHead>{t("accDefaultUnit")}</TableHead>
                             <TableHead>{t("accClientSpecific")}</TableHead>
                             <TableHead>{t("toolsTracked")}</TableHead>
+                            <TableHead>{t("cbwCountByWeight")}</TableHead>
                             <TableHead>{t("accStatus")}</TableHead>
                             <TableHead className="text-right">{t("actions")}</TableHead>
                           </TableRow>
@@ -272,6 +275,7 @@ const AccessorySetup = () => {
                               <TableCell>
                                 {c.tracked ? (c.individual ? t("toolsPiece") : t("toolsPack")) : t("accNo")}
                               </TableCell>
+                              <TableCell>{c.default_count_by_weight ? t("accYes") : t("accNo")}</TableCell>
                               <TableCell><ActiveBadge active={c.active} t={t} /></TableCell>
                               <TableCell className="text-right">{editButton(() => open({ kind: "category", editing: c }))}</TableCell>
                             </TableRow>
@@ -447,6 +451,14 @@ const AccessorySetup = () => {
                             onCheckedChange={(v) => setForm({ ...form, individual: v })} />
                         </div>
                         {form.tracked && <p className="text-xs text-muted-foreground">{t("toolsTrackedHint")}</p>}
+                        <div className="flex items-center justify-between">
+                          <Label htmlFor="cbw_default" className={form.tracked ? "text-muted-foreground" : ""}>
+                            {t("cbwDefault")}
+                          </Label>
+                          <Switch id="cbw_default" checked={!form.tracked && form.default_count_by_weight}
+                            disabled={form.tracked}
+                            onCheckedChange={(v) => setForm({ ...form, default_count_by_weight: v })} />
+                        </div>
                       </>
                     )}
                     {editing && (

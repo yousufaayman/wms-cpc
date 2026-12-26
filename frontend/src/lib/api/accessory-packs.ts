@@ -1,5 +1,5 @@
 import { api } from './client';
-import { toQuery, type AccessoryValueLine } from './accessory-items';
+import { toQuery, type AccessoryValueLine, type WeightSample } from './accessory-items';
 
 /**
  * Accessory packs and stock (items 12–14). A pack holds one item; its label
@@ -28,6 +28,7 @@ export interface AccessoryPack {
   value_lines: AccessoryValueLine[];
   uom_code: string;
   client_id: number | null;
+  item_weighs?: boolean; // item 32: counted by weight
   warehouse_id: number;
   rack_id: number | null; // null = waiting for put-away
   rack_code: string | null;
@@ -55,15 +56,29 @@ export interface ReceivePacksIn {
   rack_id: number | null;
   expected_delivery_item_id: number | null;
   pack_count: number;
-  qty_per_pack: string;
+  qty_per_pack?: string | null; // counted items
   uom_id: number | null;
   /** Item 25: go-live stock; no supplier / delivery, recorded as the opening balance. */
   opening_stock?: boolean;
+  /** Item 32, count-by-weight items: one weight per pack (kg) + today's sample. */
+  pack_weights_kg?: number[];
+  weight_sample_id?: number | null;
+}
+
+/** Item 32: the weighed estimate is more than the tolerance away from what the line(s) still expected. */
+export interface ToleranceWarning {
+  expected: string;
+  estimated: string;
+  difference: string;
+  difference_pct: string;
+  tolerance_pct: string;
 }
 
 export interface ReceivePacksOut {
   posting_id: number; // pass to undoReceive
   packs: AccessoryPack[];
+  weight_sample?: WeightSample | null;
+  tolerance_warning?: ToleranceWarning | null;
 }
 
 export interface AccessoryPackPage {
@@ -152,6 +167,8 @@ export interface PackLedgerEntry {
   created_by: number;
   created_by_name: string | null;
   created_at: string;
+  weighed_kg?: string | null; // item 32: the quantity was estimated from this weight
+  weight_sample_id?: number | null;
 }
 
 export interface PackMove {

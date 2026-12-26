@@ -47,6 +47,8 @@ import { Combobox, type ComboItem } from "@/components/Combobox";
 import {
   ClientRefs, ItemSearch, PickedItem, QtyInUnit, ValueChips, fmtQty,
 } from "@/components/accessory-items/AccessoryItemPicker";
+import { WeighedPacks, type WeighedPacksValue } from "@/components/accessory-items/WeightSamples";
+import type { ToleranceWarning } from "@/lib/api/accessory-packs";
 import { useWarehouse } from "@/hooks/useWarehouse";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -123,6 +125,10 @@ const ReceivePacks = () => {
   const [adding, setAdding] = useState(false);
   const [printError, setPrintError] = useState(false);
   const [batches, setBatches] = useState<Batch[]>([]);
+  // Item 32: count-by-weight items are weighed (sample + one weight per pack).
+  const [weighed, setWeighed] = useState<WeighedPacksValue>({ sampleId: null, weights: [] });
+  const [weighReset, setWeighReset] = useState(0);
+  const [toleranceWarning, setToleranceWarning] = useState<ToleranceWarning | null>(null);
   const qtyRef = useRef<HTMLInputElement>(null);
 
   // ── Loading ──
@@ -289,7 +295,9 @@ const ReceivePacks = () => {
     return { value: Math.round(value * 10000) / 10000, rounded: false };
   }, [qty, base, usingConversion, convFromQty, convToQty, units, uomId]);
 
-  const count = Math.max(0, Math.floor(Number(packCount) || 0));
+  const weighs = !!item?.weighs;
+  const count = weighs ? weighed.weights.length : Math.max(0, Math.floor(Number(packCount) || 0));
+  const canAdd = weighs ? weighed.sampleId !== null && count > 0 : !!perPackBase && count > 0;
 
   const labelData = (pack: AccessoryPack, of: AccessoryItem, uomAr: string): AccessoryPackLabelData => ({
     packId: pack.id,
@@ -331,10 +339,18 @@ const ReceivePacks = () => {
 
   const handleAdd = async () => {
     if (!item || !base || warehouseId === null || adding) return;
-    if (usingConversion && !(Number(convFromQty) > 0 && Number(convToQty) > 0)) { toast.error(t("rpSetConversion")); return; }
-    if (!perPackBase || count < 1) { toast.error(t("accEnterQty")); return; }
+    if (weighs) {
+      if (weighed.sampleId === null) { toast.error(t("cbwNoSample")); return; }
+      if (count < 1) { toast.error(t("accEnterQty")); return; }
+    } else {
+      if (usingConversion && !(Number(convFromQty) > 0 && Number(convToQty) > 0)) { toast.error(t("rpSetConversion")); return; }
+      if (!perPackBase || count < 1) { toast.error(t("accEnterQty")); return; }
+    }
     setAdding(true);
     try {
+      const amounts = weighs
+        ? { pack_weights_kg: weighed.weights, weight_sample_id: weighed.sampleId, qty_per_pack: null, uom_id: null }
+        : { qty_per_pack: usingConversion ? String(perPackBase?.value) : qty, uom_id: usingConversion ? null : uomId };
       const out = await accessoryPackApi.receive({
         warehouse_id: warehouseId,
         accessory_item_id: item.id,
@@ -343,10 +359,12 @@ const ReceivePacks = () => {
         rack_id: rack?.id ?? null,
         expected_delivery_item_id: mode === "delivery" ? lineId : null,
         pack_count: count,
-        qty_per_pack: usingConversion ? String(perPackBase.value) : qty,
-        uom_id: usingConversion ? null : uomId,
+        ...amounts,
         opening_stock: opening,
       });
+      setToleranceWarning(out.tolerance_warning ?? null);
+      if (out.tolerance_warning) toast.warning(t("cbwOutsideTolerance"));
+      setWeighReset((n) => n + 1);
       const uomAr = base.name_ar;
       setBatches((prev) => [{ postingId: out.posting_id, packs: out.packs, item, uomAr, undone: [], opening }, ...prev]);
       print(out.packs, item, uomAr);
@@ -381,6 +399,7 @@ const ReceivePacks = () => {
     setRack(null); setRackInput(""); setRackError(null); setLocked(false);
     setPackCount("1"); setQty(""); setUomId(null); setConvFromQty(""); setConvToQty(""); setConvFromUnit(GRAM);
     setBatches([]); setPrintError(false);
+    setToleranceWarning(null); setWeighReset((n) => n + 1);
   };
 
   const packTotal = batches.reduce((n, b) => n + b.packs.length - b.undone.length, 0);
@@ -635,6 +654,10 @@ const ReceivePacks = () => {
                   <CardTitle className="text-base flex items-center gap-2"><Plus className="h-4 w-4" /> {t("rpStep3")}</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-4">
+                  {weighs ? (
+                    <WeighedPacks itemId={item.id} unit={base.code} allowsDecimals={base.allows_decimals}
+                      resetKey={weighReset} onChange={setWeighed} onEnter={handleAdd} />
+                  ) : (<>
                   <div className="grid gap-4 md:grid-cols-[8rem_minmax(0,1fr)]">
                     <div className="space-y-1.5">
                       <Label>{t("rpPackCount")} *</Label>
@@ -679,9 +702,20 @@ const ReceivePacks = () => {
                         : t("accEqualsBase", { qty: fmtQty(perPackBase.value), unit: base.code })}
                     </p>
                   )}
+                  </>)}
+                  {toleranceWarning && (
+                    <div className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200" dir="ltr">
+                      <div className="font-medium">{t("cbwOutsideTolerance")}</div>
+                      <div>
+                        {t("accExpectedQty")}: {fmtQty(toleranceWarning.expected)} · {t("cbwEstimated")}: {fmtQty(toleranceWarning.estimated)}
+                        {" · "}{t("cbwDiffExpected")}: {fmtQty(toleranceWarning.difference)} ({Number(toleranceWarning.difference_pct)}%)
+                        {" · "}{t("cbwTolerance")}: {Number(toleranceWarning.tolerance_pct)}
+                      </div>
+                    </div>
+                  )}
                   {printError && <p className="text-sm text-amber-600">{t("rpPrintFailed")}</p>}
 
-                  <Button onClick={handleAdd} disabled={adding || !perPackBase || count < 1 || (mode === "search" && !supplier)} className="gap-2">
+                  <Button onClick={handleAdd} disabled={adding || !canAdd || (mode === "search" && !supplier)} className="gap-2">
                     {adding ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
                     {t("rpAddPacks", { count: String(count || 0) })}
                   </Button>

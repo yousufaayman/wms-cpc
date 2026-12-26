@@ -31,6 +31,7 @@ import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { QtyInUnit, ValueChips, fmtQty } from "@/components/accessory-items/AccessoryItemPicker";
+import { WeighCalculator } from "@/components/accessory-items/WeightSamples";
 import { useTranslation } from "@/hooks/useTranslation";
 import {
   accessoryItemApi, accessoryPackApi, accessoryReceiptItemApi, accessoryRequirementApi, internalReceiptApi,
@@ -229,6 +230,11 @@ function QtyDialog({ pending, onClose, onSave }: Readonly<{
           </div>
           <QtyInUnit label={t("quantity")} units={units} qty={qty} setQty={setQty} uomId={uomId} setUomId={setUomId}
             inputRef={qtyRef} onEnter={save} />
+          {pending.pack.item_weighs && (
+            <WeighCalculator itemId={pending.pack.accessory_item_id} unit={pending.pack.uom_code}
+              allowsDecimals={!!units.find((u) => u.is_base)?.allows_decimals}
+              onUse={(n) => { setQty(String(n)); setUomId(units.find((u) => u.is_base)?.uom_id ?? null); }} />
+          )}
           {over > 0 && (
             <div className="space-y-1.5 rounded-md border border-red-300 bg-red-50 dark:bg-red-950/30 p-3">
               <p className="text-sm text-red-800 dark:text-red-300 flex items-start gap-1.5">

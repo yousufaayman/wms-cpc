@@ -56,7 +56,7 @@ import Sidebar from "@/components/Sidebar";
 import {
   accessoryCategoryApi, accessoryItemApi, clientApi, logicalLocationApi, uomApi,
   type AccessoryCategory, type AccessoryItem, type AccessoryItemRef, type Client, type LogicalLocation,
-  type Uom, type UomConversion, valueSummary,
+  type Uom, type UomConversion, valueSummary, DEFAULT_WEIGHT_TOLERANCE,
 } from "@/lib/api";
 import {
   ValueInputs, VariableLinesSection, VariantsSection,
@@ -66,6 +66,7 @@ import {
 } from "@/components/accessory-items/ItemFilters";
 import { MergeItemDialog } from "@/components/accessory-items/MergeItemDialog";
 import { ItemImportDialog } from "@/components/accessory-items/ItemImportDialog";
+import { WeightSamplesPanel } from "@/components/accessory-items/WeightSamples";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useToast } from "@/hooks/use-toast";
 import { useTranslation } from "@/hooks/useTranslation";
@@ -81,10 +82,13 @@ type Form = {
   base_uom_id: string;
   active: boolean;
   values: Record<string, string>; // a variant's values
+  count_by_weight: boolean; // item 32
+  tolerance: string; // item 32, admin only; "" = the default 3%
 };
 
 const BLANK: Form = {
   category_id: "", client_id: "", description: "", color: "", size: "", base_uom_id: "", active: true, values: {},
+  count_by_weight: false, tolerance: "",
 };
 
 /** One reference being typed. `party` is "c:<client id>" or "s:<supplier id>". */
@@ -292,6 +296,8 @@ const AccessoryItems = () => {
       base_uom_id: String(item.base_uom_id),
       active: item.active,
       values: { ...(item.variable_values ?? {}) },
+      count_by_weight: !!item.count_by_weight,
+      tolerance: item.weight_tolerance_pct != null ? String(Number(item.weight_tolerance_pct)) : "",
     });
     setConvForm({ uom_id: "", factor: "" });
     setNewRef(blankRef(item.client_id));
@@ -319,6 +325,7 @@ const AccessoryItems = () => {
       category_id: value,
       base_uom_id: cat ? String(cat.default_uom_id) : form.base_uom_id,
       client_id: cat?.default_client_specific ? (form.client_id === GENERIC ? "" : form.client_id) : GENERIC,
+      count_by_weight: !!cat?.default_count_by_weight && !cat?.tracked, // item 32: the category's default
     });
   };
 
@@ -370,6 +377,8 @@ const AccessoryItems = () => {
         size: form.size.trim() || null,
         base_uom_id: Number(form.base_uom_id),
       };
+      // Item 32: a variant follows its base item; the tolerance is admin only.
+      const tolerance = isAdmin ? { weight_tolerance_pct: form.tolerance.trim() ? Number(form.tolerance) : null } : {};
       if (editing) {
         const variantEdit = editing.parent_template_id != null;
         await accessoryItemApi.update(editing.id, {
@@ -378,7 +387,7 @@ const AccessoryItems = () => {
           ...(variantEdit ? {
             base_uom_id: undefined, // the template's
             variable_values: Object.fromEntries(Object.entries(form.values).map(([k, v]) => [k, v.trim() || null])),
-          } : {}),
+          } : { count_by_weight: form.count_by_weight, ...tolerance }),
         });
         toast({ title: t("success"), description: t("accSaved") });
       } else {
@@ -386,6 +395,8 @@ const AccessoryItems = () => {
           ...common,
           category_id: Number(form.category_id),
           client_id: form.client_id === GENERIC ? null : Number(form.client_id),
+          count_by_weight: form.count_by_weight,
+          ...(isAdmin && form.tolerance.trim() ? { weight_tolerance_pct: Number(form.tolerance) } : {}),
           refs: filledRefs.map((r) => ({
             ...partyParams(r.party),
             ref_code: r.code.trim(),
@@ -477,6 +488,9 @@ const AccessoryItems = () => {
   const activeUoms = uoms.filter((u) => u.active);
   const readOnly = !canManage;
   const isVariant = isVariantForm;
+  // Item 32: KG items and returnable tools can't count by weight.
+  const isKgUnit = uomById.get(Number(form.base_uom_id))?.code === "KG";
+  const isToolForm = !!categoryById.get(Number(form.category_id))?.tracked;
   // A client-specific item only takes its own client's codes.
   const itemClientId = form.client_id && form.client_id !== GENERIC ? Number(form.client_id) : null;
   const refClients = itemClientId == null ? clients : clients.filter((c) => c.id === itemClientId);
@@ -699,6 +713,36 @@ const AccessoryItems = () => {
                       disabled={readOnly || conversions.length > 0 || isVariant || variants.length > 0} />
                   </div>
                 </div>
+                {/* Item 32: count by weight */}
+                {!isToolForm && (
+                  <div className="space-y-3 rounded-md border p-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <Label htmlFor="cbw">{t("cbwCountByWeight")}</Label>
+                      <Switch id="cbw" checked={isVariant ? !!editing?.weighs : form.count_by_weight}
+                        disabled={readOnly || isVariant || isKgUnit}
+                        onCheckedChange={(v) => setForm({ ...form, count_by_weight: v })} />
+                    </div>
+                    {isKgUnit && <p className="text-xs text-muted-foreground">{t("cbwKgItem")}</p>}
+                    {(isVariant ? !!editing?.weighs : form.count_by_weight) && (
+                      <div className="space-y-1">
+                        <Label htmlFor="cbw_tol">{t("cbwTolerance")}</Label>
+                        <Input id="cbw_tol" type="number" min="0.01" max="100" step="0.5" className="w-32"
+                          placeholder={String(DEFAULT_WEIGHT_TOLERANCE)}
+                          value={isVariant ? (editing?.tolerance_pct != null ? String(Number(editing.tolerance_pct)) : "") : form.tolerance}
+                          disabled={!isAdmin || isVariant || readOnly}
+                          onChange={(e) => setForm({ ...form, tolerance: e.target.value })} />
+                        <p className="text-xs text-muted-foreground">
+                          {t("cbwToleranceDefault")}{!isAdmin && ` · ${t("cbwAdminOnly")}`}
+                        </p>
+                      </div>
+                    )}
+                    {editing && editing.weighs && !editing.is_template && (
+                      <WeightSamplesPanel itemId={editing.id} unit={uomCode(editing.base_uom_id)}
+                        canWeigh={can("receive_accessories")} />
+                    )}
+                  </div>
+                )}
+
                 {similar.length > 0 && (
                   <div className="space-y-1 rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">
                     {similar.map((item) => (

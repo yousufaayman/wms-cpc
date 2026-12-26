@@ -122,6 +122,46 @@ export interface AccessoryItem {
   supplier_refs: AccessorySupplierRef[]; // same rule
   merged_into_id?: number | null; // item 23: this duplicate was merged into that item
   merged_into_code?: string | null;
+  // Item 32: count by weight. Own switch / tolerance; `weighs` / `tolerance_pct`
+  // = what applies (a variant: its base item's; tolerance null = 3%).
+  count_by_weight?: boolean;
+  weight_tolerance_pct?: string | null;
+  weighs?: boolean;
+  tolerance_pct?: string | null;
+}
+
+/** Item 32: a reference sample: `sample_qty` (base unit) weighs `sample_weight_kg`. */
+export interface WeightSample {
+  id: number;
+  accessory_item_id: number;
+  sample_qty: string;
+  sample_weight_kg: string;
+  weight_per_piece_kg: string;
+  measured_by: number;
+  measured_by_name?: string | null;
+  measured_at: string;
+  note?: string | null;
+}
+
+export interface WeightSampleCreate {
+  sample_qty: number;
+  sample_weight_kg: number;
+  note?: string | null;
+}
+
+/** Default tolerance (%) when an item has none (item 32). */
+export const DEFAULT_WEIGHT_TOLERANCE = 3;
+
+/** Weight → estimated pieces with a sample (same rule as the server: half-up,
+    whole numbers unless the unit allows decimals). */
+export function estimateQty(weightKg: number, sample: WeightSample, allowsDecimals: boolean): number {
+  const raw = (weightKg * Number(sample.sample_qty)) / Number(sample.sample_weight_kg);
+  return allowsDecimals ? Math.round(raw * 10000) / 10000 : Math.round(raw);
+}
+
+/** Pieces → about how many kg to weigh out. */
+export function weightFor(qty: number, sample: WeightSample): number {
+  return Math.round(((qty * Number(sample.sample_weight_kg)) / Number(sample.sample_qty)) * 1000) / 1000;
 }
 
 /** Item 23: what merging a duplicate into the kept item would do. */
@@ -151,11 +191,15 @@ export interface AccessoryItemCreate {
   size?: string | null;
   base_uom_id: number;
   refs: AccessoryItemRefCreate[]; // at least one
+  count_by_weight?: boolean | null; // item 32: null = the category's default
+  weight_tolerance_pct?: number | null; // admin only
 }
 
 /** Category and client aren't editable. Send color/size as null to clear them. */
 export type AccessoryItemUpdate = Partial<Pick<AccessoryItem, 'description' | 'color' | 'size' | 'base_uom_id' | 'active'>> & {
   variable_values?: Record<string, string | null>; // variants only: the full new set
+  count_by_weight?: boolean; // item 32 (not on variants: they follow the base item)
+  weight_tolerance_pct?: number | null; // admin only; null = back to the default (3%)
 };
 
 export type AccessoryItemKind = 'plain' | 'template' | 'variant';
@@ -244,6 +288,11 @@ export const accessoryItemApi = {
   create: (item: AccessoryItemCreate) => api.request<AccessoryItem>('/accessory-items/', 'POST', item),
   update: (id: number, changes: AccessoryItemUpdate) =>
     api.request<AccessoryItem>(`/accessory-items/${id}`, 'PATCH', changes),
+
+  /** Item 32: reference samples, newest first (the first is the reference). */
+  weightSamples: (id: number) => api.request<WeightSample[]>(`/accessory-items/${id}/weight-samples`),
+  addWeightSample: (id: number, sample: WeightSampleCreate) =>
+    api.request<WeightSample>(`/accessory-items/${id}/weight-samples`, 'POST', sample),
 
   /** Units a quantity of this item can be typed in, base unit first (item 15). */
   units: (id: number) => api.request<AccessoryItemUnit[]>(`/accessory-items/${id}/units`),

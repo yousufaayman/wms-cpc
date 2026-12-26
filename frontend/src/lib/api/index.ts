@@ -95,7 +95,12 @@ export {
   type ItemImportMessage,
   type ItemImportRow,
   type ItemImportPreview,
-  type ItemImportCreated
+  type ItemImportCreated,
+  type WeightSample,
+  type WeightSampleCreate,
+  DEFAULT_WEIGHT_TOLERANCE,
+  estimateQty,
+  weightFor,
 } from './accessory-items';
 
 // Export supplier receipt types and API

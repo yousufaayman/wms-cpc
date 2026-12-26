@@ -25,6 +25,13 @@ shows as goods received and never fills a delivery. Undo works the same.
 
 The batch of a pack is the delivery it was received on (`AccessoryPack.batch_no`).
 
+Count by weight (item 32, rules in `weighing.py`): for such an item the worker
+weighs a sample (or reuses today's) and then each pack; each pack's quantity
+is estimated from its weight, and its ledger row keeps the weight and the
+sample. If the estimate is more than the item's tolerance away from what the
+matched / picked delivery line(s) still expected, a warning comes back
+(never blocks).
+
 Undo: the person who pressed Add (or an admin) can cancel it while the packs
 haven't been used for anything else: a reversal posting brings them back to
 0 and they stop counting toward the delivery. `undo_receive_pack` (the page's
@@ -43,7 +50,7 @@ from backend import models
 from backend.core.authz import user_has_admin_role
 from backend.crud.accessory_items import ensure_stockable, get_item_or_404
 from backend.crud.expected_deliveries import accessory_received, sync_delivery_item_from_packs
-from backend.domains.accessories import uom
+from backend.domains.accessories import uom, weighing
 from backend.domains.posting import accessory as posting_service
 from backend.schemas import AccessoryReceiveIn
 
@@ -114,15 +121,18 @@ def open_lines(
     )
 
 
-def _match(db: Session, lines: List[models.ExpectedDeliveryItem], count: int, qty: Decimal) -> List[Optional[int]]:
+def _left(db: Session, lines: List[models.ExpectedDeliveryItem]) -> Dict[int, Decimal]:
+    """What each line still expects (expected - received so far), in line order."""
+    received = accessory_received(db, [line.id for line in lines])
+    return {line.id: Decimal(line.expected_qty) - received.get(line.id, Decimal(0)) for line in lines}
+
+
+def _match(left_before: Dict[int, Decimal], qtys: List[Decimal]) -> List[Optional[int]]:
     """One line id (or None) per pack: the first line still short, counting
     the packs matched before it in this same Add."""
-    received = accessory_received(db, [line.id for line in lines])
-    left: Dict[int, Decimal] = {
-        line.id: Decimal(line.expected_qty) - received.get(line.id, Decimal(0)) for line in lines
-    }
+    left = dict(left_before)
     targets: List[Optional[int]] = []
-    for _ in range(count):
+    for qty in qtys:
         line_id = next((lid for lid in left if left[lid] > 0), None)
         if line_id is not None:
             left[line_id] -= qty
@@ -130,40 +140,79 @@ def _match(db: Session, lines: List[models.ExpectedDeliveryItem], count: int, qt
     return targets
 
 
+def _weighed(db: Session, actor_id: int, item: models.AccessoryItem, payload: AccessoryReceiveIn):
+    """Item 32: (sample, [qty per pack]) from the pack weights, or (None, None)
+    for a counted item. A count-by-weight item must be weighed."""
+    weights = payload.pack_weights_kg
+    if not item.weighs:
+        if weights is not None or payload.new_sample is not None or payload.weight_sample_id is not None:
+            weighing.ensure_weighs(item)
+        return None, None
+    if weights is None or payload.qty_per_pack is not None:
+        raise _bad(f"{item.code} is counted by weight: weigh each pack")
+    if payload.new_sample is not None:
+        if payload.weight_sample_id is not None:
+            raise _bad("Give a new sample or today's sample, not both")
+        s = payload.new_sample
+        sample = weighing.add_sample(db, actor_id, item, s.sample_qty, s.sample_weight_kg, s.note)
+    elif payload.weight_sample_id is not None:
+        sample = weighing.todays_sample(db, item, payload.weight_sample_id)
+    else:
+        raise _bad("No sample yet: weigh one first")
+    return sample, [weighing.estimate(item, sample, w) for w in weights]
+
+
 def receive_packs(
     db: Session, actor_id: int, payload: AccessoryReceiveIn
-) -> Tuple[models.AccessoryPosting, List[models.AccessoryPack]]:
+) -> Tuple[models.AccessoryPosting, List[models.AccessoryPack], dict]:
+    """Returns the posting, the packs and the weighing info for the screen:
+    `{"weight_sample": sample | None, "tolerance_warning": dict | None}`."""
     item = get_item_or_404(db, payload.accessory_item_id)
     ensure_stockable(item)
-    qty = qty_in_base(db, item, payload.qty_per_pack, payload.uom_id)
+    sample, qtys = _weighed(db, actor_id, item, payload)
+    if qtys is None:
+        if payload.qty_per_pack is None:
+            raise _bad("Enter the quantity per pack")
+        qtys = [qty_in_base(db, item, payload.qty_per_pack, payload.uom_id)] * payload.pack_count
+    weights = payload.pack_weights_kg or [None] * len(qtys)
     supplier = (payload.supplier_type, payload.client_supplier_id)
 
+    left: Dict[int, Decimal] = {}
     if payload.opening_stock:
         if supplier != (None, None) or payload.expected_delivery_item_id is not None:
             raise _bad("Opening stock has no supplier or delivery")
-        targets: List[Optional[int]] = [None] * payload.pack_count
+        targets: List[Optional[int]] = [None] * len(qtys)
     elif payload.expected_delivery_item_id is not None:
         line = _picked_line(db, payload.expected_delivery_item_id, item, payload.warehouse_id)
         delivery_supplier = (line.delivery.supplier_type, line.delivery.client_supplier_id)
         if supplier != (None, None) and supplier != delivery_supplier:
             raise _bad("The supplier isn't the one on this delivery")
         supplier = delivery_supplier
-        targets = [line.id] * payload.pack_count
+        left = _left(db, [line])
+        targets = [line.id] * len(qtys)
     else:
-        lines = open_lines(db, payload.warehouse_id, item.id, *supplier)
-        targets = _match(db, lines, payload.pack_count, qty)
+        left = _left(db, open_lines(db, payload.warehouse_id, item.id, *supplier))
+        targets = _match(left, qtys)
 
     posting, packs = posting_service.receive(db, actor_id, payload.warehouse_id, [
         posting_service.NewPack(
             item_id=item.id, qty=qty, rack_id=payload.rack_id, expected_delivery_item_id=line_id,
             supplier_type=supplier[0], client_supplier_id=supplier[1],
+            weighed_kg=weight, weight_sample_id=sample.id if sample is not None else None,
         )
-        for line_id in targets
+        for qty, weight, line_id in zip(qtys, weights, targets)
     ], opening=payload.opening_stock)
     db.flush()
     for line_id in {t for t in targets if t is not None}:
         sync_delivery_item_from_packs(db, line_id)
-    return posting, packs
+
+    warning = None
+    if sample is not None:
+        used = {t for t in targets if t is not None}
+        expected = sum((max(left[lid], Decimal(0)) for lid in used), Decimal(0))
+        estimated = sum((q for q, t in zip(qtys, targets) if t is not None), Decimal(0))
+        warning = weighing.outside_tolerance(item, estimated, expected)
+    return posting, packs, {"weight_sample": sample, "tolerance_warning": warning}
 
 
 def undo_receive(db: Session, user: models.User, posting_id: int) -> models.AccessoryPosting:
