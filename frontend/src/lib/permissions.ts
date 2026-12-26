@@ -19,6 +19,7 @@ export type Permission =
   | "confirm_accessory_receipts"
   | "issue_accessories"
   | "needle_exchange"
+  | "needle_setup"
   | "adjust_accessories";
 
 const ROLE_PERMISSIONS: Record<WmsRole, Set<Permission>> = {
@@ -37,6 +38,7 @@ const ROLE_PERMISSIONS: Record<WmsRole, Set<Permission>> = {
     "confirm_accessory_receipts",
     "issue_accessories",
     "needle_exchange",
+    "needle_setup",
   ]),
   W_Worker: new Set<Permission>([
     "create_receipts",

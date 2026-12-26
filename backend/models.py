@@ -1701,8 +1701,12 @@ class AccessoryLedgerEntry(Base):
             " OR entry_type IN ('transfer', 'adjustment', 'reclassify')",
             name="ck_accessory_ledger_sign",
         ),
+        # An issue / return carries a JO; item 29: a needle exchange's issue
+        # carries its exchange instead.
         CheckConstraint(
-            "entry_type NOT IN ('issue', 'return') OR job_order_id IS NOT NULL", name="ck_accessory_ledger_jo"
+            "entry_type NOT IN ('issue', 'return') OR job_order_id IS NOT NULL"
+            " OR (entry_type = 'issue' AND needle_exchange_id IS NOT NULL)",
+            name="ck_accessory_ledger_jo",
         ),
         # Item 19: the requirement must be for this row's JO and item. A
         # composite FK skips its check when any column is NULL, hence the CHECK.
@@ -1725,6 +1729,7 @@ class AccessoryLedgerEntry(Base):
             name="ck_accessory_ledger_weighed",
         ),
         Index("ix_accessory_ledger_weight_sample", "weight_sample_id"),
+        Index("ix_accessory_ledger_needle_exchange", "needle_exchange_id"),
         Index("ix_accessory_ledger_jo_requirement", "jo_requirement_id"),
         Index("ix_accessory_ledger_pack", "pack_id", "id"),
         Index("ix_accessory_ledger_posting", "posting_id"),
@@ -1755,8 +1760,13 @@ class AccessoryLedgerEntry(Base):
     weight_sample_id = Column(
         BigInteger, ForeignKey("core.accessory_weight_samples.id", ondelete=_ON_DELETE_RESTRICT), nullable=True
     )
+    # Item 29: the needle exchange this issue belongs to (no JO then).
+    needle_exchange_id = Column(
+        BigInteger, ForeignKey("wms.needle_exchanges.id", ondelete=_ON_DELETE_RESTRICT), nullable=True
+    )
 
     posting = relationship("AccessoryPosting", back_populates="entries")
+    needle_exchange = relationship("NeedleExchange", foreign_keys=[needle_exchange_id])
     job_order = relationship("JobOrder", foreign_keys=[job_order_id])
     receipt_line = relationship("AccessoryReceiptItem", foreign_keys=[accessory_receipt_item_id])
 
@@ -1797,7 +1807,11 @@ class AccessoryLedgerEntry(Base):
         """From / To: where an issue went, or where a return came back from
         (the issue receipt's production line / internal location)."""
         receipt = self.posting.internal_receipt
-        return receipt.target_logical_location.name if receipt is not None else None
+        if receipt is not None:
+            return receipt.target_logical_location.name
+        if self.needle_exchange is not None:  # item 29: the line the needles went to
+            return self.needle_exchange.phase.phase_name
+        return None
 
     def __repr__(self):
         return f"<AccessoryLedgerEntry {self.id} pack={self.pack_id} {self.entry_type} {self.qty_delta}>"
@@ -1823,6 +1837,99 @@ AccessoryPosting.reversed_by_posting_id = column_property(
     .correlate_except(_reversal_posting)
     .scalar_subquery()
 )
+
+
+# ── Needle exchanges (item 29) ──────────────────────────────────────────────
+
+NEEDLE_EXCHANGE_TYPES = ("replacement", "machine_setup")
+
+
+class NeedleExchange(Base):
+    """One needle exchange (`wms.needle_exchanges`): needles from one pack go
+    to a sewing line and the old ones come back, counted by condition. A
+    `replacement` must get back as many as it issued (one for one); a
+    `machine_setup` (manager only) gets none back. Never edited or deleted;
+    the stock side is one `issue` ledger row pointing here. A wrong exchange =
+    an admin reverses that posting (`is_reversed`)."""
+    __tablename__ = "needle_exchanges"
+    __table_args__ = (
+        CheckConstraint(f"exchange_type IN ({_SQL_LIST(NEEDLE_EXCHANGE_TYPES)})", name="ck_needle_exchanges_type"),
+        CheckConstraint("qty_issued > 0", name="ck_needle_exchanges_qty"),
+        CheckConstraint(
+            "returned_whole >= 0 AND returned_broken_complete >= 0 AND returned_broken_missing >= 0",
+            name="ck_needle_exchanges_returned_counts",
+        ),
+        CheckConstraint(
+            "(exchange_type = 'machine_setup'"
+            " AND returned_whole + returned_broken_complete + returned_broken_missing = 0)"
+            " OR (exchange_type = 'replacement'"
+            " AND returned_whole + returned_broken_complete + returned_broken_missing = qty_issued)",
+            name="ck_needle_exchanges_one_for_one",
+        ),
+        CheckConstraint("btrim(received_by) <> ''", name="ck_needle_exchanges_received_by"),
+        ForeignKeyConstraint(
+            ["pack_id", "accessory_item_id"],
+            ["wms.accessory_packs.id", "wms.accessory_packs.accessory_item_id"],
+            name="fk_needle_exchanges_pack_item",
+            ondelete=_ON_DELETE_RESTRICT,
+        ),
+        Index("ix_needle_exchanges_warehouse_issued", "warehouse_id", "issued_at"),
+        Index("ix_needle_exchanges_phase", "phase_id"),
+        Index("ix_needle_exchanges_pack", "pack_id"),
+        {"schema": "wms"},
+    )
+
+    id = Column(BigInteger, primary_key=True)
+    warehouse_id = Column(Integer, ForeignKey("wms.warehouses.id", ondelete=_ON_DELETE_RESTRICT), nullable=False)
+    phase_id = Column(Integer, ForeignKey("core.production_phases.phase_id", ondelete=_ON_DELETE_RESTRICT), nullable=False)
+    exchange_type = Column(String(20), nullable=False, server_default="replacement")
+    received_by = Column(String(50), nullable=False)  # the operator's employee ID, as typed / scanned
+    pack_id = Column(BigInteger, nullable=False)
+    accessory_item_id = Column(BigInteger, nullable=False)
+    qty_issued = Column(Integer, nullable=False)
+    whole_pack = Column(Boolean, nullable=False, server_default="false")
+    returned_whole = Column(Integer, nullable=False, server_default="0")
+    returned_broken_complete = Column(Integer, nullable=False, server_default="0")
+    returned_broken_missing = Column(Integer, nullable=False, server_default="0")
+    note = Column(String(200), nullable=True)
+    issued_by = Column(Integer, ForeignKey("core.users.id", ondelete=_ON_DELETE_RESTRICT), nullable=False)
+    issued_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    phase = relationship("ProductionPhase")
+    item = relationship("AccessoryItem", foreign_keys=[accessory_item_id],
+                        primaryjoin="NeedleExchange.accessory_item_id == AccessoryItem.id")
+    issuer = relationship("User", foreign_keys=[issued_by])
+    entries = relationship("AccessoryLedgerEntry", foreign_keys="AccessoryLedgerEntry.needle_exchange_id",
+                           viewonly=True)
+
+    @property
+    def phase_name(self):
+        return self.phase.phase_name if self.phase is not None else None
+
+    @property
+    def item_code(self):
+        return self.item.code if self.item is not None else None
+
+    @property
+    def item_description(self):
+        return self.item.description if self.item is not None else None
+
+    @property
+    def issued_by_name(self):
+        return self.issuer.username if self.issuer is not None else None
+
+    @property
+    def posting_id(self):
+        return self.entries[0].posting_id if self.entries else None
+
+    @property
+    def is_reversed(self) -> bool:
+        """An admin reversed its stock posting (the needles went back)."""
+        return any(e.is_reversed for e in self.entries)
+
+    @property
+    def fragments_missing(self) -> bool:
+        return self.returned_broken_missing > 0
 
 
 # ── Returnable tools (items 33–34) ──────────────────────────────────────────

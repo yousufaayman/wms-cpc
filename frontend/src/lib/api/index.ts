@@ -330,3 +330,9 @@ export {
   type ReturnableLineTool,
   type ReturnableOverdue,
 } from './returnable-tools';
+export {
+  needleExchangeApi,
+  type NeedleExchange,
+  type NeedleExchangeIn,
+  type NeedleExchangeType,
+} from './needle-exchanges';

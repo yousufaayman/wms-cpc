@@ -37,6 +37,7 @@ from .endpoints import (
     accessory_postings,
     accessory_requirements,
     returnable_tools,
+    needle_exchanges,
     rack_assignments,
 )
 
@@ -86,3 +87,6 @@ api_router.include_router(accessory_postings.router, prefix="/accessory-postings
 api_router.include_router(accessory_requirements.router, prefix="/accessory-requirements", tags=["accessory-requirements"], dependencies=_ACCESSORIES)
 api_router.include_router(returnable_tools.router, prefix="/returnable-tools", tags=["returnable-tools"], dependencies=_ACCESSORIES)
 api_router.include_router(accessory_analytics.router, prefix="/analytics/accessories", tags=["accessory-analytics"], dependencies=_ACCESSORIES)
+# Needles (item 29): also 404 while FEATURE_NEEDLES is off.
+api_router.include_router(needle_exchanges.router, prefix="/needle-exchanges", tags=["needle-exchanges"],
+                          dependencies=_ACCESSORIES + [Depends(require_feature("needles"))])

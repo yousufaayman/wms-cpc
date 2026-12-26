@@ -35,7 +35,7 @@ const ExpectedDeliveryDetail = lazy(() => import("./pages/ExpectedDeliveryDetail
 const MaterialRequests = lazy(() => import("./pages/MaterialRequests"));
 const Analytics = lazy(() => import("./pages/Analytics"));
 const UserManagement = lazy(() => import("./pages/UserManagement"));
-const ComingSoon = lazy(() => import("./pages/ComingSoon"));
+const NeedleExchange = lazy(() => import("./pages/NeedleExchange"));
 
 const queryClient = new QueryClient();
 
@@ -353,7 +353,7 @@ const App = () => (
                   <RequirePermission permission="needle_exchange">
                     <RequireModule module="needle_exchange">
                       <Suspense fallback={<LoadingSpinner message="Loading..." />}>
-                        <ComingSoon title="needleExchange" description="needleExchangeComingSoon" />
+                        <NeedleExchange />
                       </Suspense>
                     </RequireModule>
                   </RequirePermission>
