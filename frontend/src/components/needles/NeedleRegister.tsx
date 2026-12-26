@@ -205,13 +205,14 @@ export default function NeedleRegister() {
         .then((r) => { if (live) setRows(r); })
         .catch((e) => {
           if (!live) return;
-          const raw = e instanceof Error ? e.message : String(e);
-          setError(REGISTER_ERRORS[raw] ? t(REGISTER_ERRORS[raw]) : raw);
+          // Keep the raw code: translating here would put `t` (a new function
+          // every render) in the deps and refetch in a loop.
+          setError(e instanceof Error ? e.message : String(e));
           setRows([]);
         });
     }, 300);
     return () => { live = false; window.clearTimeout(timer); };
-  }, [warehouseId, from, to, lineId, type, condition, employee, hideReversed, rangeOk, t]);
+  }, [warehouseId, from, to, lineId, type, condition, employee, hideReversed, rangeOk]);
 
   const totals = useMemo(() => totalsOf(rows ?? []), [rows]);
 
@@ -315,7 +316,7 @@ export default function NeedleRegister() {
             </div>
           </div>
           {!rangeOk && <p className="text-sm text-destructive">{t("nxRangeTooLong")}</p>}
-          {error && <p className="text-sm text-destructive">{error}</p>}
+          {error && <p className="text-sm text-destructive">{REGISTER_ERRORS[error] ? t(REGISTER_ERRORS[error]) : error}</p>}
         </CardContent>
       </Card>
 
