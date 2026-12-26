@@ -2560,3 +2560,12 @@ class NeedleExchange(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class NeedleStock(BaseModel):
+    """One needle item with stock in a warehouse (item 30)."""
+    accessory_item_id: int
+    item_code: str
+    item_description: Optional[str] = None
+    on_hand: Decimal
+    packs: int

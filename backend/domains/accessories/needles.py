@@ -21,14 +21,15 @@ history, and the register shows it as reversed.
 
 Refusals are short codes (the page translates them): not_label, not_found,
 other_warehouse, not_needle, whole_unit, empty, not_line, no_receiver,
-setup_manager, too_many, whole_qty, must_match, setup_returned.
+setup_manager, too_many, whole_qty, must_match, setup_returned; register:
+bad_range, range_too_long (item 30).
 """
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import List
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session
 
 from backend import models
@@ -139,17 +140,83 @@ def exchange(db: Session, user: models.User, payload) -> models.NeedleExchange:
     return row
 
 
-# ── The register ────────────────────────────────────────────────────────────
+# ── The register (item 30) ─────────────────────────────────────────────────
 
-def register(db: Session, warehouse_id: int, day: date | None = None) -> List[models.NeedleExchange]:
-    """A day's exchanges in this warehouse (Cairo day, default today), newest
-    first. Item 30 adds date ranges, line / condition filters and printing."""
-    day = day or datetime.now(LOCAL_TZ).date()
-    start = datetime.combine(day, time.min, tzinfo=LOCAL_TZ)
-    return list(db.scalars(
-        select(models.NeedleExchange)
-        .where(models.NeedleExchange.warehouse_id == warehouse_id,
-               models.NeedleExchange.issued_at >= start,
-               models.NeedleExchange.issued_at < start + timedelta(days=1))
-        .order_by(models.NeedleExchange.issued_at.desc(), models.NeedleExchange.id.desc())
-    ))
+MAX_DAYS = 93  # longest range one register request may cover
+CONDITIONS = ("missing", "broken", "whole")
+
+
+def _reversed(exchange_id_col):
+    """True when an admin reversed the exchange's posting: a reversal row
+    (it copies `needle_exchange_id`) exists for it."""
+    return exists().where(
+        models.AccessoryLedgerEntry.needle_exchange_id == exchange_id_col,
+        models.AccessoryLedgerEntry.reversal_of.is_not(None),
+    )
+
+
+def register(
+    db: Session,
+    warehouse_id: int,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    *,
+    phase_id: int | None = None,
+    exchange_type: str | None = None,
+    condition: str | None = None,
+    received_by: str | None = None,
+    hide_reversed: bool = False,
+) -> List[models.NeedleExchange]:
+    """Exchanges in this warehouse from `date_from` to `date_to` (Cairo days,
+    both included; default today), newest first. Filters: one line, one type,
+    the returned condition (`missing` = fragments missing, `broken` = any
+    broken needle, `whole` = a replacement with only whole needles back), the
+    operator's employee ID (part of it, case ignored), and hiding reversed
+    rows. Refused: `bad_range` (to before from), `range_too_long` (> 93 days)."""
+    today = datetime.now(LOCAL_TZ).date()
+    date_from = date_from or date_to or today
+    date_to = date_to or date_from
+    if date_to < date_from:
+        raise _bad("bad_range")
+    if (date_to - date_from).days + 1 > MAX_DAYS:
+        raise _bad("range_too_long")
+    start = datetime.combine(date_from, time.min, tzinfo=LOCAL_TZ)
+    end = datetime.combine(date_to + timedelta(days=1), time.min, tzinfo=LOCAL_TZ)
+
+    nx = models.NeedleExchange
+    q = select(nx).where(nx.warehouse_id == warehouse_id, nx.issued_at >= start, nx.issued_at < end)
+    if phase_id is not None:
+        q = q.where(nx.phase_id == phase_id)
+    if exchange_type is not None:
+        q = q.where(nx.exchange_type == exchange_type)
+    if condition == "missing":
+        q = q.where(nx.returned_broken_missing > 0)
+    elif condition == "broken":
+        q = q.where(nx.returned_broken_complete + nx.returned_broken_missing > 0)
+    elif condition == "whole":
+        q = q.where(nx.exchange_type == REPLACEMENT,
+                    nx.returned_broken_complete + nx.returned_broken_missing == 0)
+    if received_by and received_by.strip():
+        q = q.where(nx.received_by.icontains(received_by.strip(), autoescape=True))
+    if hide_reversed:
+        q = q.where(~_reversed(nx.id))
+    return list(db.scalars(q.order_by(nx.issued_at.desc(), nx.id.desc())))
+
+
+def needle_stock(db: Session, warehouse_id: int) -> List[dict]:
+    """Every needle item (NDL) with stock in this warehouse: what's on hand and
+    in how many packs. Items used up show only in the register totals."""
+    st = models.accessory_stock.c
+    item = models.AccessoryItem
+    rows = db.execute(
+        select(item.id, item.code, item.description,
+               func.sum(st.on_hand), func.count())
+        .join(item, item.id == st.accessory_item_id)
+        .join(models.AccessoryCategory, models.AccessoryCategory.id == item.category_id)
+        .where(st.warehouse_id == warehouse_id, st.on_hand > 0,
+               models.AccessoryCategory.code == NEEDLE_CATEGORY)
+        .group_by(item.id, item.code, item.description)
+        .order_by(item.code)
+    ).all()
+    return [{"accessory_item_id": i, "item_code": c, "item_description": d, "on_hand": q, "packs": p}
+            for i, c, d, q, p in rows]
