@@ -169,6 +169,7 @@ export interface PackLedgerEntry {
   created_at: string;
   weighed_kg?: string | null; // item 32: the quantity was estimated from this weight
   weight_sample_id?: number | null;
+  needle_exchange_id?: number | null; // item 29: issued by this needle exchange
 }
 
 export interface PackMove {

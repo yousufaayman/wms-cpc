@@ -602,6 +602,7 @@ class AccessoryLedgerEntry(BaseModel):
     jo_requirement_id: Optional[int] = None  # item 19
     weighed_kg: Optional[Decimal] = None  # item 32: counted by weight
     weight_sample_id: Optional[int] = None
+    needle_exchange_id: Optional[int] = None  # item 29
     internal_receipt_id: Optional[int] = None  # item 20: the issue receipt
     over_issue_reason: Optional[str] = None  # item 20
     is_reversed: bool
@@ -2512,3 +2513,50 @@ class RackAssignmentOut(RackPlaced):
 class RackUnracked(BaseModel):
     total: int
     rows: List[RackPlaced]
+
+
+# ── Needle exchanges (item 29) ──────────────────────────────────────────────
+
+class NeedleExchangeIn(BaseModel):
+    """One exchange. `whole_pack` = everything left in the pack (`qty_issued`
+    ignored). Returned counts: a replacement's add up to the needles issued,
+    a machine set-up's are all 0. issued_by comes from the login."""
+    warehouse_id: int
+    phase_id: int
+    exchange_type: Literal["replacement", "machine_setup"] = "replacement"
+    received_by: str = Field(..., min_length=1, max_length=50)
+    pack_id: int
+    whole_pack: bool = False
+    qty_issued: Optional[int] = Field(None, ge=1)
+    returned_whole: int = Field(0, ge=0)
+    returned_broken_complete: int = Field(0, ge=0)
+    returned_broken_missing: int = Field(0, ge=0)
+    note: Optional[str] = Field(None, max_length=200)
+
+
+class NeedleExchange(BaseModel):
+    id: int
+    warehouse_id: int
+    phase_id: int
+    phase_name: Optional[str] = None
+    exchange_type: str
+    received_by: str
+    pack_id: int
+    accessory_item_id: int
+    item_code: Optional[str] = None
+    item_description: Optional[str] = None
+    qty_issued: int
+    whole_pack: bool
+    returned_whole: int
+    returned_broken_complete: int
+    returned_broken_missing: int
+    fragments_missing: bool
+    note: Optional[str] = None
+    issued_by: int
+    issued_by_name: Optional[str] = None
+    issued_at: datetime
+    posting_id: Optional[int] = None
+    is_reversed: bool = False
+
+    class Config:
+        from_attributes = True

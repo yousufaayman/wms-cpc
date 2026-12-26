@@ -85,6 +85,9 @@ class LedgerLine:
     # (count-by-weight items; both or neither).
     weighed_kg: Optional[Decimal] = None
     weight_sample_id: Optional[int] = None
+    # Item 29: the needle exchange this issue belongs to (an issue needs a JO
+    # or this).
+    needle_exchange_id: Optional[int] = None
 
 
 @dataclass
@@ -149,7 +152,9 @@ def _check_line_rules(line: LedgerLine, is_reversal: bool, reason: Optional[str]
             raise _bad(f"A {line.entry_type.replace('_', ' ')} takes stock out: its quantity must be negative")
         if line.entry_type in NEEDS_REASON and not reason:
             raise _bad(f"A {line.entry_type.replace('_', ' ')} needs a reason")
-    if line.entry_type in NEEDS_JOB_ORDER and line.job_order_id is None:
+    if line.entry_type in NEEDS_JOB_ORDER and line.job_order_id is None and not (
+        line.entry_type == "issue" and line.needle_exchange_id is not None
+    ):
         raise _bad(f"A {line.entry_type} needs a job order")
     if line.jo_requirement_id is not None and line.job_order_id is None:
         raise _bad("A requirement line needs its job order")
@@ -266,6 +271,7 @@ def post(
             jo_requirement_id=line.jo_requirement_id,
             weighed_kg=line.weighed_kg,
             weight_sample_id=line.weight_sample_id,
+            needle_exchange_id=line.needle_exchange_id,
             reversal_of=_reversal_of[i] if _reversal_of else None,
         ))
     for pack_id, pack in packs.items():
@@ -327,6 +333,14 @@ def issue(
     )
 
 
+def needle_issue(db: Session, actor_id: int, pack_id: int, qty, needle_exchange_id: int) -> models.AccessoryPosting:
+    """Item 29: take `qty` (> 0) needles out of a pack for a needle exchange
+    (no job order; the exchange is the document)."""
+    if _qty(qty) <= 0:
+        raise _bad("An issued quantity must be more than 0")
+    return post(db, actor_id, [LedgerLine(pack_id, "issue", -_qty(qty), needle_exchange_id=needle_exchange_id)])
+
+
 def return_to_pack(
     db: Session, actor_id: int, pack_id: int, qty, job_order_id: int, *, jo_requirement_id: Optional[int] = None,
 ) -> models.AccessoryPosting:
@@ -383,13 +397,20 @@ def reverse_posting(db: Session, actor_id: int, posting_id: int, reason: str) ->
     rows = list(original.entries)
     return post(
         db, actor_id,
-        [LedgerLine(r.pack_id, r.entry_type, -r.qty_delta, r.job_order_id, r.accessory_receipt_item_id, r.jo_requirement_id) for r in rows],
+        [_opposite(r) for r in rows],
         reason=reason,
         receipt_kind=receipt_kind,
         receipt_id=getattr(original, _RECEIPT_FK[receipt_kind]) if receipt_kind else None,
         _reverses=original,
         _reversal_of=[r.id for r in rows],
     )
+
+
+def _opposite(r: models.AccessoryLedgerEntry) -> LedgerLine:
+    """The row that cancels `r`: same pack, JO, receipt line, requirement and
+    needle exchange, opposite quantity."""
+    return LedgerLine(r.pack_id, r.entry_type, -r.qty_delta, r.job_order_id, r.accessory_receipt_item_id,
+                      r.jo_requirement_id, needle_exchange_id=r.needle_exchange_id)
 
 
 def reverse_entries(
@@ -410,7 +431,7 @@ def reverse_entries(
             raise _bad("Already reversed", status.HTTP_409_CONFLICT)
     return post(
         db, actor_id,
-        [LedgerLine(r.pack_id, r.entry_type, -r.qty_delta, r.job_order_id, r.accessory_receipt_item_id, r.jo_requirement_id) for r in entries],
+        [_opposite(r) for r in entries],
         reason=reason,
         _reversal_of=[r.id for r in entries],
     )

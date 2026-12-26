@@ -74,7 +74,9 @@ PERM_OPERATIONS = "operations"
 #                              Receiving needs no confirm (D-7)
 #   issue_accessories          issue to JOs, returns from the floor, split/merge packs,
 #                              scan packs onto supplier returns
-#   needle_exchange            needle exchanges
+#   needle_exchange            needle exchanges (item 29)
+#   needle_setup               a needle exchange for a new machine set-up, the
+#                              only kind with no needles returned (D-3)
 #   adjust_accessories         adjustments, write-offs, opening balance (admin only)
 # JO accessory requirements are written by another system; WMS only reads
 # them, so there is no permission to manage them.
@@ -83,6 +85,7 @@ PERM_RECEIVE_ACCESSORIES = "receive_accessories"
 PERM_CONFIRM_ACCESSORY_RECEIPTS = "confirm_accessory_receipts"
 PERM_ISSUE_ACCESSORIES = "issue_accessories"
 PERM_NEEDLE_EXCHANGE = "needle_exchange"
+PERM_NEEDLE_SETUP = "needle_setup"
 PERM_ADJUST_ACCESSORIES = "adjust_accessories"
 
 ROLE_PERMISSIONS = {
@@ -100,6 +103,7 @@ ROLE_PERMISSIONS = {
         PERM_CONFIRM_ACCESSORY_RECEIPTS,
         PERM_ISSUE_ACCESSORIES,
         PERM_NEEDLE_EXCHANGE,
+        PERM_NEEDLE_SETUP,
     },
     ROLE_W_WORKER: {
         PERM_CREATE_RECEIPTS,
