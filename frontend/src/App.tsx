@@ -350,7 +350,7 @@ const App = () => (
               path="/needle-exchange"
               element={
                 <ProtectedRoute>
-                  <RequirePermission permission="needle_exchange">
+                  <RequirePermission anyRole>
                     <RequireModule module="needle_exchange">
                       <Suspense fallback={<LoadingSpinner message="Loading..." />}>
                         <NeedleExchange />

@@ -11,7 +11,10 @@
  *    the needles issued (a set-up gets none back).
  * 5. Confirm saves the register row and takes the needles out of stock.
  * Today's exchanges are listed below; "fragments missing" shows in red.
- * Needs `needle_exchange`; rules live in backend/domains/accessories/needles.py.
+ * Exchanging needs `needle_exchange`; rules live in backend/domains/accessories/needles.py.
+ * Item 30: a Register tab (components/needles/NeedleRegister.tsx) with date
+ * range, filters, totals and printing. Every WMS role can open the page; a
+ * role without `needle_exchange` sees only the register.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, Loader2, ScanLine, X, XCircle } from "lucide-react";
@@ -21,9 +24,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import NeedleRegister, { NeedleExchangeTable } from "@/components/needles/NeedleRegister";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useWarehouse } from "@/hooks/useWarehouse";
@@ -62,6 +65,8 @@ export default function NeedleExchange() {
   const { can } = useCurrentUser();
   const { warehouseId } = useWarehouse();
   const canSetup = can("needle_setup");
+  // Item 30: every WMS role may open the page; without `needle_exchange` it shows only the register.
+  const canExchange = can("needle_exchange");
 
   const [lines, setLines] = useState<ProductionLine[]>([]);
   const [lineId, setLineId] = useState("");
@@ -170,6 +175,15 @@ export default function NeedleExchange() {
         <Sidebar />
         <main className="flex-1 p-4 md:p-8 min-w-0 space-y-6">
           <h1 className="text-3xl font-bold tracking-tight">{t("needleExchange")}</h1>
+
+          {!canExchange ? <NeedleRegister /> : (
+          <Tabs defaultValue="exchange" className="space-y-6">
+            <TabsList>
+              <TabsTrigger value="exchange">{t("nxTabExchange")}</TabsTrigger>
+              <TabsTrigger value="register">{t("nxTabRegister")}</TabsTrigger>
+            </TabsList>
+            <TabsContent value="register"><NeedleRegister /></TabsContent>
+            <TabsContent value="exchange" className="space-y-6">
 
           {alert && (
             <div className="flex items-center gap-3 rounded-md border border-red-300 bg-red-50 px-4 py-3 text-red-800 dark:bg-red-950 dark:text-red-200">
@@ -290,61 +304,13 @@ export default function NeedleExchange() {
             <CardContent>
               {rows === null ? <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
                 : rows.length === 0 ? <p className="text-sm text-muted-foreground">{t("nxNone")}</p> : (
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>{t("nxLine")}</TableHead>
-                        <TableHead>{t("atrItem")}</TableHead>
-                        <TableHead>{t("nxReceiver")}</TableHead>
-                        <TableHead className="text-end">{t("nxQtyIssued")}</TableHead>
-                        <TableHead>{t("nxReturned")}</TableHead>
-                        <TableHead>{t("issuedBy")}</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {rows.map((r) => (
-                        <TableRow key={r.id} className={`${r.fragments_missing ? "bg-red-50 dark:bg-red-950/60" : ""} ${r.is_reversed ? "opacity-50" : ""}`}>
-                          <TableCell>
-                            <div>{r.phase_name}</div>
-                            {r.exchange_type === "machine_setup" && <Badge variant="outline" className="mt-1">{t("nxTypeSetup")}</Badge>}
-                            {r.is_reversed && <Badge variant="secondary" className="mt-1 ms-1">{t("nxReversed")}</Badge>}
-                          </TableCell>
-                          <TableCell>
-                            <div className="font-medium">{r.item_code}</div>
-                            <div className="text-xs text-muted-foreground">{r.item_description} · {r.pack_id}*ACC</div>
-                          </TableCell>
-                          <TableCell className="font-mono">{r.received_by}</TableCell>
-                          <TableCell className="text-end">
-                            {r.qty_issued}{r.whole_pack && <div className="text-xs text-muted-foreground">{t("nxWholePack")}</div>}
-                          </TableCell>
-                          <TableCell className="text-sm">
-                            {r.exchange_type === "machine_setup" ? "-" : (
-                              <div className="space-y-0.5">
-                                {r.returned_whole > 0 && <div>{t("nxWhole")}: {r.returned_whole}</div>}
-                                {r.returned_broken_complete > 0 && <div>{t("nxBrokenComplete")}: {r.returned_broken_complete}</div>}
-                                {r.returned_broken_missing > 0 && (
-                                  <div className="font-semibold text-red-700 dark:text-red-300">
-                                    <AlertTriangle className="inline h-3.5 w-3.5 me-1" />
-                                    {t("nxBrokenMissing")}: {r.returned_broken_missing}
-                                  </div>
-                                )}
-                              </div>
-                            )}
-                            {r.note && <div className="text-xs text-muted-foreground">{r.note}</div>}
-                          </TableCell>
-                          <TableCell className="text-sm">
-                            <div>{r.issued_by_name}</div>
-                            <div className="text-xs text-muted-foreground">
-                              {new Date(r.issued_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
+                  <NeedleExchangeTable rows={rows} />
                 )}
             </CardContent>
           </Card>
+            </TabsContent>
+          </Tabs>
+          )}
         </main>
       </div>
     </PageTransition>

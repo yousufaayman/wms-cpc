@@ -38,7 +38,7 @@ const MAIN_NAV: NavItem[] = [
   { path: "/material-requests", module: "material_requests", permission: "operations", label: "materialRequests", icon: ClipboardList },
   { path: "/fabric-rolls", module: "fabric_rolls", permission: "ingest_fabric", label: "dyedFabricRolls", icon: Scissors, exact: true },
   { path: "/undyed-fabric-rolls", module: "fabric_rolls", permission: "ingest_fabric", label: "undyedFabricRolls", icon: Scissors, exact: true },
-  { path: "/needle-exchange", module: "needle_exchange", permission: "needle_exchange", label: "needleExchange", icon: Syringe, exact: true },
+  { path: "/needle-exchange", module: "needle_exchange", label: "needleExchange", icon: Syringe, exact: true },
 ];
 
 const ADMIN_NAV: NavItem[] = [

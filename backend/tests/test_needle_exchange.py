@@ -11,6 +11,8 @@
 5. Gating: Viewer can't exchange, needles flag off = 404, Fabric warehouse
    refused, DB refuses a bad row written around the service, JO reports
    skip needle issues.
+6. Register (item 30): date range (max 93 days), line / type / condition /
+   employee ID filters, hide reversed, any role reads it; needle stock.
 """
 from decimal import Decimal
 
@@ -211,3 +213,72 @@ def test_jo_reports_skip_needle_issues(client, db, n):
     from backend.crud import accessory_analytics
     rows = accessory_analytics.issued_to_jos(db, n["wh"].id, None, None)
     assert all(r.get("job_order_id") is not None for r in rows)
+
+
+# ── 6. The register: filters, range, stock (item 30) ────────────────────────
+
+def test_register_filters(client, auth_headers, db, n):
+    from datetime import datetime, timedelta
+    from backend.domains.accessories.weighing import LOCAL_TZ
+
+    other_line = _line(db)
+    whole = _post(client, n["w"], n, received_by="E-1042").json()
+    missing = _post(client, n["w"], n, qty_issued=2, returned_whole=1, returned_broken_missing=1,
+                    phase_id=other_line.phase_id, received_by="E-77").json()
+    complete = _post(client, n["w"], n, returned_whole=0, returned_broken_complete=1, received_by="E-1050").json()
+    setup = _post(client, n["mgr"], n, exchange_type="machine_setup", returned_whole=0, received_by="E-9").json()
+    # `whole` happened 10 days ago (Cairo).
+    old = datetime.now(LOCAL_TZ) - timedelta(days=10)
+    db.query(models.NeedleExchange).filter_by(id=whole["id"]).update({"issued_at": old})
+    db.commit()
+    today = datetime.now(LOCAL_TZ).date()
+    viewer = auth_headers("Viewer")  # read-only roles may read the register
+
+    def ids(**params):
+        r = client.get(NX, params={"warehouse_id": n["wh"].id, **params}, headers=viewer)
+        assert r.status_code == 200, r.text
+        return {x["id"] for x in r.json()}
+
+    assert ids() == {missing["id"], complete["id"], setup["id"]}             # default: today
+    assert ids(day=old.date().isoformat()) == {whole["id"]}                  # item 29's ?day= still works
+    span = {"date_from": (today - timedelta(days=10)).isoformat(), "date_to": today.isoformat()}
+    assert ids(**span) == {whole["id"], missing["id"], complete["id"], setup["id"]}
+    assert ids(**span, phase_id=other_line.phase_id) == {missing["id"]}
+    assert ids(**span, exchange_type="machine_setup") == {setup["id"]}
+    assert ids(**span, condition="missing") == {missing["id"]}
+    assert ids(**span, condition="broken") == {missing["id"], complete["id"]}
+    assert ids(**span, condition="whole") == {whole["id"]}                   # a set-up isn't "all whole"
+    assert ids(**span, received_by="e-10") == {whole["id"], complete["id"]}  # part of it, case ignored
+    assert ids(**span, received_by="%") == set()                             # LIKE wildcards are literal
+
+    rev = client.post(f"/api/v1/accessory-postings/{missing['posting_id']}/reverse", json={"reason": "wrong"},
+                      headers=auth_headers("admin"))
+    assert rev.status_code == 201, rev.text
+    assert missing["id"] in ids(**span)
+    assert ids(**span, hide_reversed="true") == {whole["id"], complete["id"], setup["id"]}
+
+
+def test_register_range_is_checked(client, n):
+    def get(**params):
+        return client.get(NX, params={"warehouse_id": n["wh"].id, **params}, headers=n["w"])
+
+    _code(get(date_from="2026-03-02", date_to="2026-03-01"), 400, "bad_range")
+    _code(get(date_from="2026-01-01", date_to="2026-04-04"), 400, "range_too_long")  # 94 days
+    assert get(date_from="2026-01-01", date_to="2026-04-03").status_code == 200       # 93 days
+    assert get(condition="nope").status_code == 422
+    assert client.get(NX, params={"warehouse_id": n["place"]["fab"].id}, headers=n["w"]).status_code >= 400
+
+
+def test_needle_stock(client, auth_headers, db, setup, n):
+    # A second needle pack of the same item and an emptied one; a plain item's pack doesn't count.
+    worker = n["worker"]
+    _, (p2, p3) = ledger.receive(db, worker.id, n["wh"].id, [NewPack(n["needle"], Decimal(5)), NewPack(n["needle"], Decimal(1))])
+    ledger.receive(db, worker.id, n["wh"].id, [NewPack(n["plain"], Decimal(50))])
+    db.commit()
+    assert _post(client, n["w"], n, pack_id=p3.id, whole_pack=True).status_code == 201
+    r = client.get(f"{NX}stock", params={"warehouse_id": n["wh"].id}, headers=auth_headers("Viewer"))
+    assert r.status_code == 200, r.text
+    (row,) = r.json()
+    assert row["accessory_item_id"] == n["needle"]
+    assert Decimal(row["on_hand"]) == 15 and row["packs"] == 2
+    assert client.get(f"{NX}stock", params={"warehouse_id": n["place"]["acc2"].id}, headers=n["w"]).json() == []
