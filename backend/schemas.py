@@ -2569,3 +2569,87 @@ class NeedleStock(BaseModel):
     item_description: Optional[str] = None
     on_hand: Decimal
     packs: int
+
+
+# ── Stock counts (item 36) ──────────────────────────────────────────────────
+
+class StockCountIn(BaseModel):
+    """Start a count: the share of packs to pick (100 = full count), optional
+    racks / categories (empty = all), the recount threshold."""
+    warehouse_id: int
+    sample_pct: Decimal = Field(Decimal(10), gt=0, le=100)
+    threshold_pct: Decimal = Field(Decimal(2), ge=0, le=100)
+    rack_ids: List[int] = []
+    category_ids: List[int] = []
+    note: Optional[str] = Field(None, max_length=500)
+
+
+class StockCountRecordIn(BaseModel):
+    """What was counted, in the item's base unit (0 = not there). The weight
+    is kept for the record when the item is counted by weight."""
+    counted_qty: Decimal = Field(..., ge=0, max_digits=14, decimal_places=4)
+    checker: str = Field(..., min_length=1, max_length=50)
+    counted_weight_kg: Optional[Decimal] = Field(None, gt=0, max_digits=10, decimal_places=3)
+
+
+class StockCountSummary(BaseModel):
+    """Progress for everyone; the result fields only for people who see
+    results (None for counters: blind count)."""
+    total: int
+    counted: int
+    off: Optional[int] = None
+    off_pct: Optional[Decimal] = None
+    needs_recount: Optional[bool] = None
+    to_fix: Optional[int] = None
+
+
+class StockCountOut(BaseModel):
+    id: int
+    warehouse_id: int
+    sample_pct: Decimal
+    threshold_pct: Decimal
+    scope: Optional[str] = None
+    status: str
+    note: Optional[str] = None
+    created_by: int
+    created_by_name: Optional[str] = None
+    created_at: datetime
+    closed_by: Optional[int] = None
+    closed_by_name: Optional[str] = None
+    closed_at: Optional[datetime] = None
+    summary: StockCountSummary
+
+
+class StockCountLineOut(BaseModel):
+    """One pack of a count. `system_qty`, `difference`, `off` and the fix are
+    only sent to people who see results (blind count for counters)."""
+    id: int
+    count_id: int
+    pack_id: Optional[int] = None
+    accessory_item_id: Optional[int] = None
+    item_code: Optional[str] = None
+    item_description: Optional[str] = None
+    uom_code: Optional[str] = None
+    whole_units: bool = True
+    weighs: bool = False
+    rack_id: Optional[int] = None
+    rack_code: Optional[str] = None
+    counted_qty: Optional[Decimal] = None
+    counted_weight_kg: Optional[Decimal] = None
+    counted_by_name: Optional[str] = None
+    checker: Optional[str] = None
+    counted_at: Optional[datetime] = None
+    system_qty: Optional[Decimal] = None
+    difference: Optional[Decimal] = None
+    off: Optional[bool] = None
+    adjustment_posting_id: Optional[int] = None
+    fix_reversed: Optional[bool] = None
+
+
+class StockCountDetail(StockCountOut):
+    lines: List[StockCountLineOut]
+    can_see_results: bool
+
+
+class StockCountFixAllOut(BaseModel):
+    fixed: int

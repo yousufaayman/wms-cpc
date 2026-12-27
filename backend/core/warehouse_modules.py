@@ -51,6 +51,7 @@ WAREHOUSE_MODULES = {
         "returnable_tools": "accessories",
         "rack_assignment": "accessories",
         "needle_exchange": "needles",
+        "stock_count": "accessories",  # item 36 (Fabric rolls: item 41)
         "receipts": "accessories",
         "expected_deliveries": "accessories",
         "material_requests": "accessories",

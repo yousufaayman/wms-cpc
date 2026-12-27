@@ -1,6 +1,6 @@
 import { useNavigate, useLocation } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { ArrowLeft, LogOut, Warehouse as WarehouseIcon, Layout, BarChart3, ChevronLeft, ChevronRight, FileText, Scissors, Layers, PackageOpen, ClipboardList, TrendingUp, MapPin, Boxes, PackagePlus, Split, Tags, Syringe, Ruler, Wrench, ScanLine, type LucideIcon } from "lucide-react";
+import { ArrowLeft, LogOut, Warehouse as WarehouseIcon, Layout, BarChart3, ChevronLeft, ChevronRight, FileText, Scissors, Layers, PackageOpen, ClipboardList, TrendingUp, MapPin, Boxes, PackagePlus, Split, Tags, Syringe, Ruler, Wrench, ScanLine, ClipboardCheck, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import LanguageToggle from "./LanguageToggle";
 import { useTranslation } from "@/hooks/useTranslation";
@@ -39,6 +39,7 @@ const MAIN_NAV: NavItem[] = [
   { path: "/fabric-rolls", module: "fabric_rolls", permission: "ingest_fabric", label: "dyedFabricRolls", icon: Scissors, exact: true },
   { path: "/undyed-fabric-rolls", module: "fabric_rolls", permission: "ingest_fabric", label: "undyedFabricRolls", icon: Scissors, exact: true },
   { path: "/needle-exchange", module: "needle_exchange", label: "needleExchange", icon: Syringe, exact: true },
+  { path: "/stock-count", module: "stock_count", permission: "count_stock", label: "stockCount", icon: ClipboardCheck },
 ];
 
 const ADMIN_NAV: NavItem[] = [

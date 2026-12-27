@@ -8,7 +8,7 @@
  *   piece), the sample history, and "Weigh a new sample".
  * - `WeighCalculator`: on the issue screen, both ways: "need 500 PCS → weigh
  *   about 9.25 kg" and "weighed 9.3 kg → about 503 PCS" (Use fills the
- *   quantity box). Nothing is saved.
+ *   quantity box; the stock count also keeps the weight, item 36). Nothing is saved.
  * Stock always stays in the base unit; the server repeats every rule
  * (`backend/domains/accessories/weighing.py`).
  */
@@ -139,7 +139,7 @@ export function WeightSamplesPanel({ itemId, unit, canWeigh }: Readonly<{
 
 /** Issue screen helper (nothing saved): pieces ↔ kg with the item's reference. */
 export function WeighCalculator({ itemId, unit, allowsDecimals, onUse }: Readonly<{
-  itemId: number; unit: string; allowsDecimals: boolean; onUse?: (qty: number) => void;
+  itemId: number; unit: string; allowsDecimals: boolean; onUse?: (qty: number, weighedKg: number) => void;
 }>) {
   const { t } = useTranslation();
   const { reference } = useWeightSamples(itemId);
@@ -164,7 +164,7 @@ export function WeighCalculator({ itemId, unit, allowsDecimals, onUse }: Readonl
             <div className="flex items-center gap-2 text-xs">
               <span>{t("cbwAboutQty", { qty: fmtQty(about), unit })}</span>
               {onUse && about > 0 && (
-                <Button variant="link" size="sm" className="h-auto p-0" onClick={() => onUse(about)}>{t("cbwUse")}</Button>
+                <Button variant="link" size="sm" className="h-auto p-0" onClick={() => onUse(about, Number(weighed))}>{t("cbwUse")}</Button>
               )}
             </div>
           )}

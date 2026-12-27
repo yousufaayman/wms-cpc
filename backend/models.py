@@ -1932,6 +1932,120 @@ class NeedleExchange(Base):
         return self.returned_broken_missing > 0
 
 
+# ── Stock counts (item 36) ──────────────────────────────────────────────────
+
+STOCK_COUNT_STATUSES = ("open", "closed")
+
+
+class StockCount(Base):
+    """One spot check / cycle count (`wms.stock_counts`): a random share of
+    what a warehouse holds, picked when the count starts (its lines), counted
+    blind, then closed. Warehouse-neutral: Accessory packs now, Fabric rolls
+    later (item 41). A count never changes stock; an admin fixes a difference
+    with an adjustment (`StockCountLine.adjustment_posting_id`)."""
+    __tablename__ = "stock_counts"
+    __table_args__ = (
+        CheckConstraint("sample_pct > 0 AND sample_pct <= 100", name="ck_stock_counts_sample"),
+        CheckConstraint("threshold_pct >= 0 AND threshold_pct <= 100", name="ck_stock_counts_threshold"),
+        CheckConstraint(f"status IN ({_SQL_LIST(STOCK_COUNT_STATUSES)})", name="ck_stock_counts_status"),
+        CheckConstraint(
+            "(status = 'closed') = (closed_by IS NOT NULL) AND (closed_by IS NULL) = (closed_at IS NULL)",
+            name="ck_stock_counts_closed",
+        ),
+        Index("ix_stock_counts_warehouse_created", "warehouse_id", "created_at"),
+        {"schema": "wms"},
+    )
+
+    id = Column(BigInteger, primary_key=True)
+    warehouse_id = Column(Integer, ForeignKey(_FK_WAREHOUSES, ondelete=_ON_DELETE_RESTRICT), nullable=False)
+    sample_pct = Column(NUMERIC(5, 2), nullable=False)
+    threshold_pct = Column(NUMERIC(5, 2), nullable=False, server_default="2")
+    scope = Column(String(300), nullable=True)  # the racks / categories chosen, as text
+    status = Column(String(10), nullable=False, server_default="open")
+    note = Column(String(500), nullable=True)
+    created_by = Column(Integer, ForeignKey(_FK_USERS, ondelete=_ON_DELETE_RESTRICT), nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    closed_by = Column(Integer, ForeignKey(_FK_USERS, ondelete=_ON_DELETE_RESTRICT), nullable=True)
+    closed_at = Column(DateTime(timezone=True), nullable=True)
+
+    creator = relationship("User", foreign_keys=[created_by])
+    closer = relationship("User", foreign_keys=[closed_by])
+    lines = relationship("StockCountLine", back_populates="count", order_by="StockCountLine.id")
+
+    @property
+    def created_by_name(self):
+        return self.creator.username if self.creator is not None else None
+
+    @property
+    def closed_by_name(self):
+        return self.closer.username if self.closer is not None else None
+
+
+class StockCountLine(Base):
+    """One thing picked for a count (`wms.stock_count_lines`): an accessory
+    pack (or, item 41, a dyed / undyed roll). Empty until counted; then the
+    system quantity at that moment, the counted quantity (and weight, for
+    count-by-weight items), who counted and the checker's employee ID."""
+    __tablename__ = "stock_count_lines"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["pack_id", "accessory_item_id"],
+            ["wms.accessory_packs.id", "wms.accessory_packs.accessory_item_id"],
+            name="fk_stock_count_lines_pack_item",
+            ondelete=_ON_DELETE_RESTRICT,
+        ),
+        CheckConstraint("num_nonnulls(pack_id, dyed_roll_id, undyed_roll_id) = 1", name="ck_stock_count_lines_one_thing"),
+        CheckConstraint("(pack_id IS NULL) = (accessory_item_id IS NULL)", name="ck_stock_count_lines_pack_item"),
+        CheckConstraint("num_nulls(system_qty, counted_qty, counted_by, checker, counted_at) IN (0, 5)",
+                        name="ck_stock_count_lines_counted"),
+        CheckConstraint("counted_qty IS NULL OR counted_qty >= 0", name="ck_stock_count_lines_qty"),
+        CheckConstraint("counted_weight_kg IS NULL OR (counted_weight_kg > 0 AND counted_qty IS NOT NULL)",
+                        name="ck_stock_count_lines_weight"),
+        CheckConstraint("checker IS NULL OR btrim(checker) <> ''", name="ck_stock_count_lines_checker"),
+        CheckConstraint("adjustment_posting_id IS NULL OR (pack_id IS NOT NULL AND counted_qty IS NOT NULL)",
+                        name="ck_stock_count_lines_fix"),
+        UniqueConstraint("count_id", "pack_id", name="uq_stock_count_lines_pack"),
+        UniqueConstraint("count_id", "dyed_roll_id", name="uq_stock_count_lines_dyed"),
+        UniqueConstraint("count_id", "undyed_roll_id", name="uq_stock_count_lines_undyed"),
+        UniqueConstraint("adjustment_posting_id", name="uq_stock_count_lines_posting"),
+        Index("ix_stock_count_lines_pack", "pack_id"),
+        {"schema": "wms"},
+    )
+
+    id = Column(BigInteger, primary_key=True)
+    count_id = Column(BigInteger, ForeignKey("wms.stock_counts.id", ondelete=_ON_DELETE_RESTRICT), nullable=False)
+    pack_id = Column(BigInteger, nullable=True)
+    accessory_item_id = Column(BigInteger, nullable=True)
+    dyed_roll_id = Column(BigInteger, ForeignKey("wms.dyed_fabric_rolls.id", ondelete=_ON_DELETE_RESTRICT), nullable=True)
+    undyed_roll_id = Column(BigInteger, ForeignKey("wms.undyed_fabric_rolls.id", ondelete=_ON_DELETE_RESTRICT), nullable=True)
+    rack_id = Column(Integer, ForeignKey(_FK_RACKS, ondelete=_ON_DELETE_SET_NULL), nullable=True)  # where it was when picked
+    system_qty = Column(NUMERIC(14, 4), nullable=True)
+    counted_qty = Column(NUMERIC(14, 4), nullable=True)
+    counted_weight_kg = Column(NUMERIC(10, 3), nullable=True)
+    counted_by = Column(Integer, ForeignKey(_FK_USERS, ondelete=_ON_DELETE_RESTRICT), nullable=True)
+    checker = Column(String(50), nullable=True)  # the checker's employee ID
+    counted_at = Column(DateTime(timezone=True), nullable=True)
+    adjustment_posting_id = Column(
+        BigInteger, ForeignKey("wms.accessory_postings.id", ondelete=_ON_DELETE_RESTRICT), nullable=True
+    )
+
+    count = relationship("StockCount", back_populates="lines")
+    pack = relationship("AccessoryPack", foreign_keys=[pack_id],
+                        primaryjoin="StockCountLine.pack_id == AccessoryPack.id")
+    item = relationship("AccessoryItem", foreign_keys=[accessory_item_id],
+                        primaryjoin="StockCountLine.accessory_item_id == AccessoryItem.id")
+    rack = relationship("WarehouseRack", foreign_keys=[rack_id])
+    counter = relationship("User", foreign_keys=[counted_by])
+    adjustment = relationship("AccessoryPosting", foreign_keys=[adjustment_posting_id])
+
+    @property
+    def difference(self):
+        """counted - system (None until counted)."""
+        if self.counted_qty is None or self.system_qty is None:
+            return None
+        return self.counted_qty - self.system_qty
+
+
 # ── Returnable tools (items 33–34) ──────────────────────────────────────────
 
 class Worker(Base):

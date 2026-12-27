@@ -36,6 +36,7 @@ const MaterialRequests = lazy(() => import("./pages/MaterialRequests"));
 const Analytics = lazy(() => import("./pages/Analytics"));
 const UserManagement = lazy(() => import("./pages/UserManagement"));
 const NeedleExchange = lazy(() => import("./pages/NeedleExchange"));
+const StockCount = lazy(() => import("./pages/StockCount"));
 
 const queryClient = new QueryClient();
 
@@ -354,6 +355,34 @@ const App = () => (
                     <RequireModule module="needle_exchange">
                       <Suspense fallback={<LoadingSpinner message="Loading..." />}>
                         <NeedleExchange />
+                      </Suspense>
+                    </RequireModule>
+                  </RequirePermission>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/stock-count"
+              element={
+                <ProtectedRoute>
+                  <RequirePermission permission="count_stock">
+                    <RequireModule module="stock_count">
+                      <Suspense fallback={<LoadingSpinner message="Loading..." />}>
+                        <StockCount />
+                      </Suspense>
+                    </RequireModule>
+                  </RequirePermission>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/stock-count/:countId"
+              element={
+                <ProtectedRoute>
+                  <RequirePermission permission="count_stock">
+                    <RequireModule module="stock_count">
+                      <Suspense fallback={<LoadingSpinner message="Loading..." />}>
+                        <StockCount />
                       </Suspense>
                     </RequireModule>
                   </RequirePermission>

@@ -20,7 +20,10 @@ export type Permission =
   | "issue_accessories"
   | "needle_exchange"
   | "needle_setup"
-  | "adjust_accessories";
+  | "adjust_accessories"
+  // Stock counts (item 36)
+  | "count_stock"
+  | "manage_stock_counts";
 
 const ROLE_PERMISSIONS: Record<WmsRole, Set<Permission>> = {
   admin: new Set(), // admin bypasses the set entirely — see hasPermission
@@ -39,6 +42,8 @@ const ROLE_PERMISSIONS: Record<WmsRole, Set<Permission>> = {
     "issue_accessories",
     "needle_exchange",
     "needle_setup",
+    "count_stock",
+    "manage_stock_counts",
   ]),
   W_Worker: new Set<Permission>([
     "create_receipts",
@@ -48,6 +53,7 @@ const ROLE_PERMISSIONS: Record<WmsRole, Set<Permission>> = {
     "receive_accessories",
     "issue_accessories",
     "needle_exchange",
+    "count_stock",
   ]),
   gen_ops: new Set<Permission>([
     "manage_expected_deliveries",
