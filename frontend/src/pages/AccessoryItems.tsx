@@ -724,42 +724,47 @@ const AccessoryItems = () => {
                   const showMin = !editing?.is_template; // a template holds no stock
                   const weighs = isVariant ? !!editing?.weighs : form.count_by_weight;
                   return <>
-                    <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       {showMin && (
-                        <div className="space-y-1">
-                          <Label htmlFor="min_stock">{t("msMinStock")}</Label>
-                          <div className="flex items-center gap-2">
-                            <Input id="min_stock" type="number" min="0" step="any"
-                              value={form.min_stock} disabled={readOnly}
-                              onChange={(e) => setForm({ ...form, min_stock: e.target.value })} />
-                            {form.base_uom_id && <span className="text-sm text-muted-foreground">{uomCode(Number(form.base_uom_id))}</span>}
+                        <div className="flex min-w-0 flex-col gap-2 rounded-md border p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <Label htmlFor="min_stock" className="min-w-0">{t("msMinStock")}</Label>
+                            <div className="flex items-center gap-1.5">
+                              <Input id="min_stock" type="number" min="0" step="any" className="h-8 w-28" dir="ltr"
+                                value={form.min_stock} disabled={readOnly}
+                                onChange={(e) => setForm({ ...form, min_stock: e.target.value })} />
+                              <span className="w-10 text-xs text-muted-foreground" dir="ltr">
+                                {form.base_uom_id ? uomCode(Number(form.base_uom_id)) : ""}
+                              </span>
+                            </div>
                           </div>
                           <p className="text-xs text-muted-foreground">{t("msLeaveEmpty")}</p>
                         </div>
                       )}
-                      <div className={`space-y-2 rounded-md border p-3 ${showMin ? "" : "sm:col-span-2"}`}>
-                        <div className="flex items-center justify-between gap-3">
-                          <Label htmlFor="cbw">{t("cbwCountByWeight")}</Label>
+                      <div className={`flex min-w-0 flex-col gap-2 rounded-md border p-3 ${showMin ? "" : "sm:col-span-2"}`}>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <Label htmlFor="cbw" className="min-w-0">{t("cbwCountByWeight")}</Label>
                           <Switch id="cbw" checked={weighs}
                             disabled={readOnly || isVariant || isKgUnit}
                             onCheckedChange={(v) => setForm({ ...form, count_by_weight: v })} />
                         </div>
                         {isKgUnit && <p className="text-xs text-muted-foreground">{t("cbwKgItem")}</p>}
-                        {weighs && (
-                          <div className="space-y-1">
-                            <div className="flex items-center justify-between gap-3">
-                              <Label htmlFor="cbw_tol">{t("cbwTolerance")}</Label>
-                              <Input id="cbw_tol" type="number" min="0.01" max="100" step="0.5" className="h-8 w-24"
+                        {weighs && <>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <Label htmlFor="cbw_tol" className="min-w-0 font-normal">{t("cbwTolerance")}</Label>
+                            <div className="flex items-center gap-1.5">
+                              <Input id="cbw_tol" type="number" min="0.01" max="100" step="0.5" className="h-8 w-28" dir="ltr"
                                 placeholder={String(DEFAULT_WEIGHT_TOLERANCE)}
                                 value={isVariant ? (editing?.tolerance_pct != null ? String(Number(editing.tolerance_pct)) : "") : form.tolerance}
                                 disabled={!isAdmin || isVariant || readOnly}
                                 onChange={(e) => setForm({ ...form, tolerance: e.target.value })} />
+                              <span className="w-10" aria-hidden />{/* lines the box up with the minimum's unit */}
                             </div>
-                            <p className="text-xs text-muted-foreground">
-                              {t("cbwToleranceDefault")}{!isAdmin && ` · ${t("cbwAdminOnly")}`}
-                            </p>
                           </div>
-                        )}
+                          <p className="text-xs text-muted-foreground">
+                            {t("cbwToleranceDefault")}{!isAdmin && ` · ${t("cbwAdminOnly")}`}
+                          </p>
+                        </>}
                       </div>
                     </div>
                     {editing && editing.weighs && !editing.is_template && (
