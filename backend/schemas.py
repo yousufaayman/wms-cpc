@@ -2573,15 +2573,46 @@ class NeedleStock(BaseModel):
 
 # ── Stock counts (item 36) ──────────────────────────────────────────────────
 
+class StockCountVariable(BaseModel):
+    """One variable value of a template, e.g. PO number = 45127."""
+    template_id: int
+    field_key: str = Field(..., min_length=1, max_length=40)
+    value: str = Field(..., min_length=1, max_length=200)
+
+
+class StockCountFilters(BaseModel):
+    """What to count (empty = everything). Different filters must all match;
+    choices inside one are alternatives. A rack count uses `rack_ids` only."""
+    rack_ids: List[int] = Field(default_factory=list, max_length=500)
+    category_ids: List[int] = Field(default_factory=list, max_length=200)
+    client_ids: List[int] = Field(default_factory=list, max_length=200)
+    generic: bool = False  # also items with no client
+    item_ids: List[int] = Field(default_factory=list, max_length=500)  # items or templates (= all variants)
+    sizes: List[str] = Field(default_factory=list, max_length=200)
+    colors: List[str] = Field(default_factory=list, max_length=200)
+    variables: List[StockCountVariable] = Field(default_factory=list, max_length=100)
+
+
 class StockCountIn(BaseModel):
-    """Start a count: the share of packs to pick (100 = full count), optional
-    racks / categories (empty = all), the recount threshold."""
+    """Start one count, or one per rack / category / client (`split_by`).
+    sample = the share of matching packs (100 = full count); rack = every
+    pack on the chosen racks."""
     warehouse_id: int
+    mode: Literal["sample", "rack"] = "sample"
     sample_pct: Decimal = Field(Decimal(10), gt=0, le=100)
     threshold_pct: Decimal = Field(Decimal(2), ge=0, le=100)
-    rack_ids: List[int] = []
-    category_ids: List[int] = []
+    filters: StockCountFilters = Field(default_factory=StockCountFilters)
+    split_by: Literal["none", "rack", "category", "client"] = "none"
+    default_checker: Optional[str] = Field(None, max_length=50)
     note: Optional[str] = Field(None, max_length=500)
+
+
+class StockCountCheckerIn(BaseModel):
+    default_checker: Optional[str] = Field(None, max_length=50)
+
+
+class StockCountCancelIn(BaseModel):
+    reason: str = Field(..., min_length=1, max_length=300)
 
 
 class StockCountRecordIn(BaseModel):
@@ -2590,6 +2621,12 @@ class StockCountRecordIn(BaseModel):
     counted_qty: Decimal = Field(..., ge=0, max_digits=14, decimal_places=4)
     checker: str = Field(..., min_length=1, max_length=50)
     counted_weight_kg: Optional[Decimal] = Field(None, gt=0, max_digits=10, decimal_places=3)
+    found_rack_id: Optional[int] = None  # rack count: the rack it was found on (scanned first)
+
+
+class StockCountFoundIn(StockCountRecordIn):
+    """Rack count: a pack found on the rack that wasn't listed."""
+    pack_id: int
 
 
 class StockCountSummary(BaseModel):
@@ -2601,6 +2638,8 @@ class StockCountSummary(BaseModel):
     off_pct: Optional[Decimal] = None
     needs_recount: Optional[bool] = None
     to_fix: Optional[int] = None
+    wrong_rack: Optional[int] = None
+    unplanned: Optional[int] = None
 
 
 class StockCountOut(BaseModel):
@@ -2611,6 +2650,10 @@ class StockCountOut(BaseModel):
     scope: Optional[str] = None
     status: str
     note: Optional[str] = None
+    mode: str = "sample"
+    filters: Optional[dict] = None
+    default_checker: Optional[str] = None
+    cancel_reason: Optional[str] = None
     created_by: int
     created_by_name: Optional[str] = None
     created_at: datetime
@@ -2622,9 +2665,13 @@ class StockCountOut(BaseModel):
 
 class StockCountLineOut(BaseModel):
     """One pack of a count. `system_qty`, `difference`, `off` and the fix are
-    only sent to people who see results (blind count for counters)."""
-    id: int
-    count_id: int
+    only sent to people who see results (blind count for counters). A pack
+    scanned in a rack count that isn't listed comes back unsaved (no id)."""
+    id: Optional[int] = None
+    count_id: Optional[int] = None
+    unplanned: bool = False
+    found_rack_id: Optional[int] = None
+    found_rack_code: Optional[str] = None
     pack_id: Optional[int] = None
     accessory_item_id: Optional[int] = None
     item_code: Optional[str] = None
@@ -2644,6 +2691,24 @@ class StockCountLineOut(BaseModel):
     off: Optional[bool] = None
     adjustment_posting_id: Optional[int] = None
     fix_reversed: Optional[bool] = None
+    wrong_rack: Optional[bool] = None
+    pack_move_id: Optional[int] = None
+    needs_fix: Optional[bool] = None
+
+
+class StockCountRackOut(BaseModel):
+    id: int
+    rack_code: str
+
+
+class StockCountOptions(BaseModel):
+    """What the New count filters can offer (packs with stock here)."""
+    clients: List[dict]
+    generic: bool
+    items: List[dict]
+    sizes: List[str]
+    colors: List[str]
+    templates: List[dict]
 
 
 class StockCountDetail(StockCountOut):
@@ -2653,3 +2718,8 @@ class StockCountDetail(StockCountOut):
 
 class StockCountFixAllOut(BaseModel):
     fixed: int
+
+
+class StockCountStartOut(BaseModel):
+    counts: List[StockCountOut]
+    skipped: int  # packs left out: already in an open count

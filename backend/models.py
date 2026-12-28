@@ -1934,24 +1934,34 @@ class NeedleExchange(Base):
 
 # ── Stock counts (item 36) ──────────────────────────────────────────────────
 
-STOCK_COUNT_STATUSES = ("open", "closed")
+STOCK_COUNT_STATUSES = ("open", "closed", "cancelled")
+STOCK_COUNT_MODES = ("sample", "rack")
 
 
 class StockCount(Base):
-    """One spot check / cycle count (`wms.stock_counts`): a random share of
-    what a warehouse holds, picked when the count starts (its lines), counted
-    blind, then closed. Warehouse-neutral: Accessory packs now, Fabric rolls
+    """One spot check / cycle count (`wms.stock_counts`), counted blind, then
+    closed (or cancelled, with a reason). `mode` sample = a random share of
+    what matches `filters`, picked at the start (its lines); rack = everything
+    on the chosen racks (100%), and packs found there that weren't listed are
+    added while counting. Warehouse-neutral: Accessory packs now, Fabric rolls
     later (item 41). A count never changes stock; an admin fixes a difference
-    with an adjustment (`StockCountLine.adjustment_posting_id`)."""
+    with an adjustment and a wrong rack with a move (on the line)."""
     __tablename__ = "stock_counts"
     __table_args__ = (
         CheckConstraint("sample_pct > 0 AND sample_pct <= 100", name="ck_stock_counts_sample"),
         CheckConstraint("threshold_pct >= 0 AND threshold_pct <= 100", name="ck_stock_counts_threshold"),
         CheckConstraint(f"status IN ({_SQL_LIST(STOCK_COUNT_STATUSES)})", name="ck_stock_counts_status"),
+        CheckConstraint(f"mode IN ({_SQL_LIST(STOCK_COUNT_MODES)})", name="ck_stock_counts_mode"),
+        # closed_by / closed_at = who ended it (closed or cancelled) and when.
         CheckConstraint(
-            "(status = 'closed') = (closed_by IS NOT NULL) AND (closed_by IS NULL) = (closed_at IS NULL)",
+            "(status <> 'open') = (closed_by IS NOT NULL) AND (closed_by IS NULL) = (closed_at IS NULL)"
+            " AND (status = 'cancelled') = (cancel_reason IS NOT NULL)",
             name="ck_stock_counts_closed",
         ),
+        CheckConstraint("cancel_reason IS NULL OR btrim(cancel_reason) <> ''", name="ck_stock_counts_cancel_reason"),
+        CheckConstraint("default_checker IS NULL OR btrim(default_checker) <> ''",
+                        name="ck_stock_counts_default_checker"),
+        CheckConstraint("mode <> 'rack' OR sample_pct = 100", name="ck_stock_counts_rack_mode"),
         Index("ix_stock_counts_warehouse_created", "warehouse_id", "created_at"),
         {"schema": "wms"},
     )
@@ -1960,9 +1970,14 @@ class StockCount(Base):
     warehouse_id = Column(Integer, ForeignKey(_FK_WAREHOUSES, ondelete=_ON_DELETE_RESTRICT), nullable=False)
     sample_pct = Column(NUMERIC(5, 2), nullable=False)
     threshold_pct = Column(NUMERIC(5, 2), nullable=False, server_default="2")
-    scope = Column(String(300), nullable=True)  # the racks / categories chosen, as text
+    scope = Column(String(300), nullable=True)  # what was chosen, as text (for display)
     status = Column(String(10), nullable=False, server_default="open")
     note = Column(String(500), nullable=True)
+    mode = Column(String(10), nullable=False, server_default="sample")
+    # What was chosen (`domains/stock_counts.py` CountFilters), to show and repeat.
+    filters = Column(JSONB, nullable=True)
+    default_checker = Column(String(50), nullable=True)  # employee ID put in the checker box
+    cancel_reason = Column(String(300), nullable=True)
     created_by = Column(Integer, ForeignKey(_FK_USERS, ondelete=_ON_DELETE_RESTRICT), nullable=False)
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
     closed_by = Column(Integer, ForeignKey(_FK_USERS, ondelete=_ON_DELETE_RESTRICT), nullable=True)
@@ -1984,8 +1999,10 @@ class StockCount(Base):
 class StockCountLine(Base):
     """One thing picked for a count (`wms.stock_count_lines`): an accessory
     pack (or, item 41, a dyed / undyed roll). Empty until counted; then the
-    system quantity at that moment, the counted quantity (and weight, for
-    count-by-weight items), who counted and the checker's employee ID."""
+    system quantity and rack at that moment, the counted quantity (and weight,
+    for count-by-weight items), who counted and the checker's employee ID.
+    Rack counts also keep the rack it was found on (`found_rack_id`); a pack
+    found there that wasn't listed is added while counting (`unplanned`)."""
     __tablename__ = "stock_count_lines"
     __table_args__ = (
         ForeignKeyConstraint(
@@ -2008,6 +2025,9 @@ class StockCountLine(Base):
         UniqueConstraint("count_id", "dyed_roll_id", name="uq_stock_count_lines_dyed"),
         UniqueConstraint("count_id", "undyed_roll_id", name="uq_stock_count_lines_undyed"),
         UniqueConstraint("adjustment_posting_id", name="uq_stock_count_lines_posting"),
+        CheckConstraint("pack_move_id IS NULL OR (pack_id IS NOT NULL AND found_rack_id IS NOT NULL)",
+                        name="ck_stock_count_lines_move"),
+        UniqueConstraint("pack_move_id", name="uq_stock_count_lines_move"),
         Index("ix_stock_count_lines_pack", "pack_id"),
         {"schema": "wms"},
     )
@@ -2018,7 +2038,8 @@ class StockCountLine(Base):
     accessory_item_id = Column(BigInteger, nullable=True)
     dyed_roll_id = Column(BigInteger, ForeignKey("wms.dyed_fabric_rolls.id", ondelete=_ON_DELETE_RESTRICT), nullable=True)
     undyed_roll_id = Column(BigInteger, ForeignKey("wms.undyed_fabric_rolls.id", ondelete=_ON_DELETE_RESTRICT), nullable=True)
-    rack_id = Column(Integer, ForeignKey(_FK_RACKS, ondelete=_ON_DELETE_SET_NULL), nullable=True)  # where it was when picked
+    # The system's rack: when picked, then again when counted.
+    rack_id = Column(Integer, ForeignKey(_FK_RACKS, ondelete=_ON_DELETE_SET_NULL), nullable=True)
     system_qty = Column(NUMERIC(14, 4), nullable=True)
     counted_qty = Column(NUMERIC(14, 4), nullable=True)
     counted_weight_kg = Column(NUMERIC(10, 3), nullable=True)
@@ -2028,6 +2049,10 @@ class StockCountLine(Base):
     adjustment_posting_id = Column(
         BigInteger, ForeignKey("wms.accessory_postings.id", ondelete=_ON_DELETE_RESTRICT), nullable=True
     )
+    found_rack_id = Column(Integer, ForeignKey(_FK_RACKS, ondelete=_ON_DELETE_SET_NULL), nullable=True)
+    unplanned = Column(Boolean, nullable=False, server_default="false")
+    pack_move_id = Column(BigInteger, ForeignKey("wms.accessory_pack_moves.id", ondelete=_ON_DELETE_RESTRICT),
+                          nullable=True)
 
     count = relationship("StockCount", back_populates="lines")
     pack = relationship("AccessoryPack", foreign_keys=[pack_id],
@@ -2035,8 +2060,10 @@ class StockCountLine(Base):
     item = relationship("AccessoryItem", foreign_keys=[accessory_item_id],
                         primaryjoin="StockCountLine.accessory_item_id == AccessoryItem.id")
     rack = relationship("WarehouseRack", foreign_keys=[rack_id])
+    found_rack = relationship("WarehouseRack", foreign_keys=[found_rack_id])
     counter = relationship("User", foreign_keys=[counted_by])
     adjustment = relationship("AccessoryPosting", foreign_keys=[adjustment_posting_id])
+    pack_move = relationship("AccessoryPackMove", foreign_keys=[pack_move_id])
 
     @property
     def difference(self):
@@ -2044,6 +2071,12 @@ class StockCountLine(Base):
         if self.counted_qty is None or self.system_qty is None:
             return None
         return self.counted_qty - self.system_qty
+
+    @property
+    def wrong_rack(self) -> bool:
+        """Found (something counted) on another rack than the system's."""
+        return (self.found_rack_id is not None and bool(self.counted_qty)
+                and self.found_rack_id != self.rack_id)
 
 
 # ── Returnable tools (items 33–34) ──────────────────────────────────────────
