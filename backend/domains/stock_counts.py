@@ -21,8 +21,9 @@ pack is counted, so stock isn't frozen meanwhile. A pack can be counted again
 while the count is open (the last count wins).
 
 Results: a pack is **off** when counted <> system (for count-by-weight items,
-only beyond the item's weight tolerance, since a weight is an estimate) or
-when it was found on the wrong rack. Off % = packs off / packs counted; above
+only beyond the item's weight tolerance, since a weight is an estimate).
+A pack found on the wrong rack is **not** off: it's flagged "wrong location"
+on its own (and counted separately). Off % = packs off / packs counted; above
 the threshold (2% by default) = full recount needed. Closing needs every pack
 counted (a pack that can't be found is counted as 0). An open count can be
 cancelled instead (reason required): what was counted is kept, read-only,
@@ -31,8 +32,8 @@ and its packs are free again.
 Re-racking while counting (like Assign to Rack, needs `assign_racks`): a
 rack count can put each saved pack on the scanned rack, a sample count on a
 rack the counter picks. The move is recorded like any pack move and linked
-on the line; the pack still counts as off (it was found on the wrong rack)
-and Fix then only handles the quantity. A pack counted as 0 isn't moved.
+on the line; the pack stays flagged "wrong location" (not off) and Fix then
+only handles the quantity. A pack counted as 0 isn't moved.
 
 A count never changes stock quantities. After closing, an admin (`adjust_accessories`)
 fixes a pack: one `adjustment` row of exactly counted - system (reason "Stock
@@ -505,7 +506,8 @@ def qty_off(line: models.StockCountLine) -> bool:
 
 
 def is_off(line: models.StockCountLine) -> bool:
-    return qty_off(line) or line.wrong_rack
+    """Quantity only: a wrong location is flagged separately (`wrong_rack`)."""
+    return qty_off(line)
 
 
 def needs_adjustment(line: models.StockCountLine) -> bool:

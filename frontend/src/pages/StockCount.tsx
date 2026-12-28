@@ -20,7 +20,8 @@
  *   - re-racking while counting (needs `assign_racks`, like Assign to Rack):
  *     a rack count puts each saved pack on the scanned rack (switch, on by
  *     default); a sample count can put the selected pack on a rack (code typed
- *     or scanned). It still counts as off (found on the wrong rack).
+ *     or scanned). A wrong location is flagged on its own, never as "off"
+ *     (off = quantity only).
  *   - admins fix after closing (an adjustment, and a move for a wrong rack;
  *     one pack, or Fix all).
  * Rules: backend/domains/stock_counts.py. Counting needs `count_stock`,
@@ -861,13 +862,13 @@ function CountView({ id }: Readonly<{ id: number }>) {
                 const fixedSomething = !!ln.adjustment_posting_id || !!ln.pack_move_id;
                 return (
                   <TableRow key={ln.id}
-                    className={`${ln.off ? "bg-red-50 dark:bg-red-950/60" : ""} ${canCount ? "cursor-pointer" : ""} ${selected?.id === ln.id ? "ring-2 ring-inset ring-primary" : ""}`}
+                    className={`${ln.off ? "bg-red-50 dark:bg-red-950/60" : ln.wrong_rack ? "bg-amber-50 dark:bg-amber-950/60" : ""} ${canCount ? "cursor-pointer" : ""} ${selected?.id === ln.id ? "ring-2 ring-inset ring-primary" : ""}`}
                     onClick={() => canCount && pick(ln)}>
                     <TableCell className="font-mono text-sm">
                       {results || !byRack ? (ln.rack_code ?? "-") : (ln.found_rack_code ?? "-")}
                     </TableCell>
                     {byRack && results && (
-                      <TableCell className={`font-mono text-sm ${ln.wrong_rack ? "font-semibold text-red-700 dark:text-red-300" : ""}`}>
+                      <TableCell className={`font-mono text-sm ${ln.wrong_rack ? "font-semibold text-amber-700 dark:text-amber-300" : ""}`}>
                         {ln.found_rack_code ?? "-"}
                         {ln.wrong_rack && <div className="font-sans text-xs">{t("scWrongRack")}</div>}
                       </TableCell>

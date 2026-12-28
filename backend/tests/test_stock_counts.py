@@ -258,9 +258,10 @@ def test_rack_count(client, db, s):
 
     got = client.get(f"{SC}{c['id']}", headers=s["mgr"]).json()
     assert got["summary"]["total"] == 8 and got["summary"]["unplanned"] == 1
-    assert got["summary"]["wrong_rack"] == 1 and got["summary"]["off"] == 1 and got["summary"]["to_fix"] == 1
+    # Wrong location is flagged on its own, not as off.
+    assert got["summary"]["wrong_rack"] == 1 and got["summary"]["off"] == 0 and got["summary"]["to_fix"] == 1
     stray_line = next(ln for ln in got["lines"] if ln["pack_id"] == stray.id)
-    assert stray_line["wrong_rack"] and stray_line["rack_id"] == a2.id and stray_line["found_rack_code"] == a1.rack_code
+    assert stray_line["wrong_rack"] and stray_line["off"] is False and stray_line["rack_id"] == a2.id and stray_line["found_rack_code"] == a1.rack_code
 
     client.post(f"{SC}{c['id']}/close", headers=s["mgr"])
     fixed = client.post(f"{SC}lines/{stray_line['id']}/fix", headers=s["admin"])
@@ -323,7 +324,7 @@ def test_rerack_while_counting_a_rack(client, db, s):
 
     got = client.get(f"{SC}{c['id']}", headers=s["mgr"]).json()
     line = next(ln for ln in got["lines"] if ln["pack_id"] == stray.id)
-    assert line["wrong_rack"] and line["off"] and line["moved_during_count"] and line["rack_id"] == a2.id
+    assert line["wrong_rack"] and line["off"] is False and line["moved_during_count"] and line["rack_id"] == a2.id
     assert line["needs_fix"] is False and got["summary"]["to_fix"] == 0 and got["summary"]["wrong_rack"] == 1
     assert sum(1 for ln in got["lines"] if ln["moved_during_count"]) == 1
     client.post(f"{SC}{c['id']}/close", headers=s["mgr"])
