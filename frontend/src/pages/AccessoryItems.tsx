@@ -719,48 +719,55 @@ const AccessoryItems = () => {
                       disabled={readOnly || conversions.length > 0 || isVariant || variants.length > 0} />
                   </div>
                 </div>
-                {/* Item 39: minimum stock (plain items and variants, never a template) */}
-                {!isToolForm && !editing?.is_template && (
-                  <div className="space-y-1">
-                    <Label htmlFor="min_stock">{t("msMinStock")}</Label>
-                    <div className="flex items-center gap-2">
-                      <Input id="min_stock" type="number" min="0" step="any" className="w-40"
-                        value={form.min_stock} disabled={readOnly}
-                        onChange={(e) => setForm({ ...form, min_stock: e.target.value })} />
-                      {form.base_uom_id && <span className="text-sm text-muted-foreground">{uomCode(Number(form.base_uom_id))}</span>}
-                    </div>
-                    <p className="text-xs text-muted-foreground">{t("msLeaveEmpty")}</p>
-                  </div>
-                )}
-                {/* Item 32: count by weight */}
-                {!isToolForm && (
-                  <div className="space-y-3 rounded-md border p-3">
-                    <div className="flex items-center justify-between gap-3">
-                      <Label htmlFor="cbw">{t("cbwCountByWeight")}</Label>
-                      <Switch id="cbw" checked={isVariant ? !!editing?.weighs : form.count_by_weight}
-                        disabled={readOnly || isVariant || isKgUnit}
-                        onCheckedChange={(v) => setForm({ ...form, count_by_weight: v })} />
-                    </div>
-                    {isKgUnit && <p className="text-xs text-muted-foreground">{t("cbwKgItem")}</p>}
-                    {(isVariant ? !!editing?.weighs : form.count_by_weight) && (
-                      <div className="space-y-1">
-                        <Label htmlFor="cbw_tol">{t("cbwTolerance")}</Label>
-                        <Input id="cbw_tol" type="number" min="0.01" max="100" step="0.5" className="w-32"
-                          placeholder={String(DEFAULT_WEIGHT_TOLERANCE)}
-                          value={isVariant ? (editing?.tolerance_pct != null ? String(Number(editing.tolerance_pct)) : "") : form.tolerance}
-                          disabled={!isAdmin || isVariant || readOnly}
-                          onChange={(e) => setForm({ ...form, tolerance: e.target.value })} />
-                        <p className="text-xs text-muted-foreground">
-                          {t("cbwToleranceDefault")}{!isAdmin && ` · ${t("cbwAdminOnly")}`}
-                        </p>
+                {/* Item 39 minimum stock + item 32 count by weight, side by side */}
+                {!isToolForm && (() => {
+                  const showMin = !editing?.is_template; // a template holds no stock
+                  const weighs = isVariant ? !!editing?.weighs : form.count_by_weight;
+                  return <>
+                    <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
+                      {showMin && (
+                        <div className="space-y-1">
+                          <Label htmlFor="min_stock">{t("msMinStock")}</Label>
+                          <div className="flex items-center gap-2">
+                            <Input id="min_stock" type="number" min="0" step="any"
+                              value={form.min_stock} disabled={readOnly}
+                              onChange={(e) => setForm({ ...form, min_stock: e.target.value })} />
+                            {form.base_uom_id && <span className="text-sm text-muted-foreground">{uomCode(Number(form.base_uom_id))}</span>}
+                          </div>
+                          <p className="text-xs text-muted-foreground">{t("msLeaveEmpty")}</p>
+                        </div>
+                      )}
+                      <div className={`space-y-2 rounded-md border p-3 ${showMin ? "" : "sm:col-span-2"}`}>
+                        <div className="flex items-center justify-between gap-3">
+                          <Label htmlFor="cbw">{t("cbwCountByWeight")}</Label>
+                          <Switch id="cbw" checked={weighs}
+                            disabled={readOnly || isVariant || isKgUnit}
+                            onCheckedChange={(v) => setForm({ ...form, count_by_weight: v })} />
+                        </div>
+                        {isKgUnit && <p className="text-xs text-muted-foreground">{t("cbwKgItem")}</p>}
+                        {weighs && (
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between gap-3">
+                              <Label htmlFor="cbw_tol">{t("cbwTolerance")}</Label>
+                              <Input id="cbw_tol" type="number" min="0.01" max="100" step="0.5" className="h-8 w-24"
+                                placeholder={String(DEFAULT_WEIGHT_TOLERANCE)}
+                                value={isVariant ? (editing?.tolerance_pct != null ? String(Number(editing.tolerance_pct)) : "") : form.tolerance}
+                                disabled={!isAdmin || isVariant || readOnly}
+                                onChange={(e) => setForm({ ...form, tolerance: e.target.value })} />
+                            </div>
+                            <p className="text-xs text-muted-foreground">
+                              {t("cbwToleranceDefault")}{!isAdmin && ` · ${t("cbwAdminOnly")}`}
+                            </p>
+                          </div>
+                        )}
                       </div>
-                    )}
+                    </div>
                     {editing && editing.weighs && !editing.is_template && (
                       <WeightSamplesPanel itemId={editing.id} unit={uomCode(editing.base_uom_id)}
                         canWeigh={can("receive_accessories")} />
                     )}
-                  </div>
-                )}
+                  </>;
+                })()}
 
                 {similar.length > 0 && (
                   <div className="space-y-1 rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">
