@@ -298,39 +298,39 @@ def list_counts(db: Session, warehouse_id: int) -> List[models.StockCount]:
 
 
 def options(db: Session, warehouse_id: int) -> dict:
-    """What the filters can offer: clients, items (and their templates),
-    sizes, colors and variable values of the packs with stock here."""
+    """What the New count filters can offer, as facts per stocked item so the
+    page can narrow each filter by the others: every item with stock here
+    (category, client, size, color, template + variable values, the racks
+    its packs are on), the templates of the variants among them (with their
+    variable lines) and the clients."""
     ensure_module(db, warehouse_id, MODULE)
-    stocked = (select(_ST.accessory_item_id).where(_ST.warehouse_id == warehouse_id, _ST.on_hand > 0)
-               .distinct().scalar_subquery())
-    items = list(db.scalars(select(_ITEM).where(_ITEM.id.in_(stocked)).order_by(_ITEM.code)))
+    racks_by_item: Dict[int, Set[int]] = {}
+    for item_id, rack_id in db.execute(
+            select(_ST.accessory_item_id, _ST.rack_id).where(_ST.warehouse_id == warehouse_id, _ST.on_hand > 0)
+            .distinct()):
+        racks_by_item.setdefault(item_id, set())
+        if rack_id is not None:
+            racks_by_item[item_id].add(rack_id)
+    items = list(db.scalars(select(_ITEM).where(_ITEM.id.in_(racks_by_item)).order_by(_ITEM.code))) \
+        if racks_by_item else []
     template_ids = {i.parent_template_id for i in items if i.parent_template_id is not None}
     templates = list(db.scalars(select(_ITEM).where(_ITEM.id.in_(template_ids)).order_by(_ITEM.code))) \
         if template_ids else []
     client_ids = {i.client_id for i in items if i.client_id is not None}
     clients = list(db.scalars(select(models.Client).where(models.Client.client_id.in_(client_ids))
                               .order_by(models.Client.client_code))) if client_ids else []
-
-    values: Dict[int, Dict[str, Set[str]]] = {}
-    for i in items:
-        if i.parent_template_id is not None:
-            for k, v in (i.variable_values or {}).items():
-                if v not in (None, ""):
-                    values.setdefault(i.parent_template_id, {}).setdefault(k, set()).add(str(v))
     return {
+        "items": [{
+            "id": i.id, "code": i.code, "description": i.description, "category_id": i.category_id,
+            "client_id": i.client_id, "size": i.size, "color": i.color, "template_id": i.parent_template_id,
+            "values": {k: str(v) for k, v in (i.variable_values or {}).items() if v not in (None, "")},
+            "rack_ids": sorted(racks_by_item.get(i.id, ())),
+        } for i in items],
+        "templates": [{
+            "id": t.id, "code": t.code, "description": t.description,
+            "fields": [{"key": f.field_key, "label_en": f.label_en, "label_ar": f.label_ar} for f in t.fields],
+        } for t in templates],
         "clients": [{"id": c.client_id, "code": c.client_code, "name": c.client_name} for c in clients],
-        "generic": any(i.client_id is None for i in items),
-        "items": [{"id": i.id, "code": i.code, "description": i.description, "template": False} for i in items]
-        + [{"id": t.id, "code": t.code, "description": t.description, "template": True} for t in templates],
-        "sizes": sorted({i.size for i in items if i.size}),
-        "colors": sorted({i.color for i in items if i.color}),
-        "templates": [
-            {"id": t.id, "code": t.code, "description": t.description,
-             "fields": [{"key": fld.field_key, "label_en": fld.label_en, "label_ar": fld.label_ar,
-                         "values": sorted(values.get(t.id, {}).get(fld.field_key, set()))}
-                        for fld in t.fields if values.get(t.id, {}).get(fld.field_key)]}
-            for t in templates if values.get(t.id)
-        ],
     }
 
 

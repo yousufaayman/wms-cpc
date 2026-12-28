@@ -158,11 +158,16 @@ def test_template_and_variable_value_filters(client, db, s):
     assert "po_number=45127" in c["scope"]
 
     opts = client.get(f"{SC}options", params={"warehouse_id": s["wh"].id}, headers=s["mgr"]).json()
-    assert "L" in opts["sizes"] and "Red" in opts["colors"] and opts["generic"] is True
+    rows = {i["id"]: i for i in opts["items"]}
+    thread = rows[s["thread"]]
+    assert (thread["size"], thread["color"], thread["client_id"]) == ("L", "Red", setup["client"].id)
+    assert thread["rack_ids"] == [s["place"]["a1"].id] and thread["category_id"] == setup["thr"].id
+    assert rows[s["elastic"]]["rack_ids"] == sorted([s["place"]["a1"].id, s["place"]["a2"].id])
+    assert rows[v1]["template_id"] == t["id"] and rows[v1]["values"]["po_number"] == "45127"
+    assert rows[v1]["rack_ids"] == []                                      # waiting for put-away
+    assert t["id"] not in rows                                             # templates hold no stock
+    assert [x["key"] for x in next(x for x in opts["templates"] if x["id"] == t["id"])["fields"]] == ["price", "po_number"]
     assert [c["id"] for c in opts["clients"]] == [setup["client"].id]
-    tpl = next(x for x in opts["templates"] if x["id"] == t["id"])
-    assert next(f for f in tpl["fields"] if f["key"] == "po_number")["values"] == ["45127", "99999"]
-    assert any(i["id"] == t["id"] and i["template"] for i in opts["items"])
     assert client.get(f"{SC}options", params={"warehouse_id": s["wh"].id}, headers=s["w"]).status_code == 403
 
 

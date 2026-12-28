@@ -2708,13 +2708,12 @@ class StockCountRackOut(BaseModel):
 
 
 class StockCountOptions(BaseModel):
-    """What the New count filters can offer (packs with stock here)."""
-    clients: List[dict]
-    generic: bool
+    """What the New count filters can offer: one row per item with stock here
+    (category, client, size, color, template, variable values, racks), the
+    templates among them and the clients. The page narrows the filters."""
     items: List[dict]
-    sizes: List[str]
-    colors: List[str]
     templates: List[dict]
+    clients: List[dict]
 
 
 class StockCountDetail(StockCountOut):

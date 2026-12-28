@@ -40,7 +40,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Progress } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -51,6 +50,7 @@ import {
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { fmtQty } from "@/components/accessory-items/AccessoryItemPicker";
 import { WeighCalculator } from "@/components/accessory-items/WeightSamples";
+import { Combobox, MultiCombobox, type ComboItem } from "@/components/Combobox";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useWarehouse } from "@/hooks/useWarehouse";
@@ -235,29 +235,10 @@ function CountList() {
   );
 }
 
-/** A box of checkboxes; nothing ticked = "all". */
-function Chips<T>({ items, selected, onChange, keyOf, label, allLabel }: Readonly<{
-  items: T[]; selected: (string | number)[]; onChange: (v: (string | number)[]) => void;
-  keyOf: (x: T) => string | number; label: (x: T) => string; allLabel: string;
-}>) {
-  const toggle = (k: string | number) =>
-    onChange(selected.includes(k) ? selected.filter((x) => x !== k) : [...selected, k]);
-  return (
-    <div className="max-h-40 overflow-y-auto rounded-md border p-2 space-y-1">
-      <p className="text-xs text-muted-foreground">{selected.length === 0 ? allLabel : `${selected.length} ✓`}</p>
-      <div className="flex flex-wrap gap-x-4 gap-y-1">
-        {items.map((x) => (
-          <label key={keyOf(x)} className="flex items-center gap-1.5 text-sm">
-            <Checkbox checked={selected.includes(keyOf(x))} onCheckedChange={() => toggle(keyOf(x))} />
-            {label(x)}
-          </label>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 const GENERIC = "generic";
+
+type Facet = "rack" | "category" | "client" | "item" | "size" | "color" | "variable";
+type OptionRow = StockCountOptions["items"][number];
 
 function NewCount({ from, onStarted }: Readonly<{ from: StockCount | null; onStarted: (ids: number[], skipped: number) => void }>) {
   const { t, language } = useTranslation();
@@ -271,18 +252,17 @@ function NewCount({ from, onStarted }: Readonly<{ from: StockCount | null; onSta
   const [racks, setRacks] = useState<WarehouseRack[]>([]);
   const [categories, setCategories] = useState<AccessoryCategory[]>([]);
   const [opts, setOpts] = useState<StockCountOptions | null>(null);
-  const [rackIds, setRackIds] = useState<(string | number)[]>(f.rack_ids);
-  const [categoryIds, setCategoryIds] = useState<(string | number)[]>(f.category_ids ?? []);
+  const [rackIds, setRackIds] = useState<number[]>(f.rack_ids);
+  const [categoryIds, setCategoryIds] = useState<number[]>(f.category_ids ?? []);
   const [clientKeys, setClientKeys] = useState<(string | number)[]>(
     [...(f.client_ids ?? []), ...(f.generic ? [GENERIC] : [])]);
-  const [itemIds, setItemIds] = useState<(string | number)[]>(f.item_ids ?? []);
-  const [itemSearch, setItemSearch] = useState("");
-  const [sizes, setSizes] = useState<(string | number)[]>(f.sizes ?? []);
-  const [colors, setColors] = useState<(string | number)[]>(f.colors ?? []);
+  const [itemIds, setItemIds] = useState<number[]>(f.item_ids ?? []);
+  const [sizes, setSizes] = useState<string[]>(f.sizes ?? []);
+  const [colors, setColors] = useState<string[]>(f.colors ?? []);
   const [variables, setVariables] = useState<StockCountVariable[]>(f.variables ?? []);
-  const [varTemplate, setVarTemplate] = useState("");
-  const [varField, setVarField] = useState("");
-  const [varValue, setVarValue] = useState("");
+  const [varTemplate, setVarTemplate] = useState<number | null>(null);
+  const [varField, setVarField] = useState<string | null>(null);
+  const [varValue, setVarValue] = useState<string | null>(null);
   const [checker, setChecker] = useState(from?.default_checker ?? "");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -303,43 +283,102 @@ function NewCount({ from, onStarted }: Readonly<{ from: StockCount | null; onSta
   const ok = !!warehouseId && shareN > 0 && shareN <= 100 && thresholdN >= 0 && thresholdN <= 100
     && (!byRack || rackIds.length > 0) && !busy;
 
-  const items = useMemo(() => {
-    const q = itemSearch.trim().toLowerCase();
+  // Each filter only offers what's left after all the *other* filters, so
+  // choosing a category narrows the items, the items narrow the clients,
+  // sizes, colors and variable data, and so on.
+  const rowsExcept = useMemo(() => {
+    const test: Record<Facet, (r: OptionRow) => boolean> = {
+      rack: (r) => rackIds.length === 0 || r.rack_ids.some((id) => rackIds.includes(id)),
+      category: (r) => categoryIds.length === 0 || categoryIds.includes(r.category_id),
+      client: (r) => clientKeys.length === 0
+        || (r.client_id === null ? clientKeys.includes(GENERIC) : clientKeys.includes(r.client_id)),
+      item: (r) => itemIds.length === 0 || itemIds.includes(r.id) || (r.template_id !== null && itemIds.includes(r.template_id)),
+      size: (r) => sizes.length === 0 || (r.size !== null && sizes.includes(r.size)),
+      color: (r) => colors.length === 0 || (r.color !== null && colors.includes(r.color)),
+      variable: (r) => variables.length === 0
+        || variables.some((v) => r.template_id === v.template_id && r.values[v.field_key] === v.value),
+    };
     const all = opts?.items ?? [];
-    const shown = q ? all.filter((i) => i.code.toLowerCase().includes(q) || i.description.toLowerCase().includes(q)) : all;
-    // Ticked ones stay visible while searching.
-    return [...all.filter((i) => itemIds.includes(i.id) && !shown.includes(i)), ...shown].slice(0, 200);
-  }, [opts, itemSearch, itemIds]);
+    const facets = Object.keys(test) as Facet[];
+    return (except: Facet) => all.filter((r) => facets.every((k) => k === except || test[k](r)));
+  }, [opts, rackIds, categoryIds, clientKeys, itemIds, sizes, colors, variables]);
 
-  const template = opts?.templates.find((x) => String(x.id) === varTemplate);
-  const field = template?.fields.find((x) => x.key === varField);
+  const templateById = useMemo(() => new Map((opts?.templates ?? []).map((x) => [x.id, x])), [opts]);
+
+  const rackChoices = useMemo<ComboItem[]>(() => {
+    if (byRack) return racks.map((r) => ({ id: r.id, label: r.rack_code }));
+    const here = new Set(rowsExcept("rack").flatMap((r) => r.rack_ids));
+    return racks.filter((r) => here.has(r.id)).map((r) => ({ id: r.id, label: r.rack_code }));
+  }, [byRack, racks, rowsExcept]);
+  const categoryChoices = useMemo<ComboItem[]>(() => {
+    const here = new Set(rowsExcept("category").map((r) => r.category_id));
+    return categories.filter((c) => here.has(c.id))
+      .map((c) => ({ id: c.id, label: `${c.code} · ${language === "ar" ? c.name_ar : c.name_en}` }));
+  }, [categories, rowsExcept, language]);
+  const genericLabel = t("scGeneric");
+  const templateLabel = t("scTemplate");
+  const clientChoices = useMemo<ComboItem<string | number>[]>(() => {
+    const here = new Set(rowsExcept("client").map((r) => r.client_id));
+    return [
+      ...(here.has(null) ? [{ id: GENERIC as string | number, label: genericLabel }] : []),
+      ...(opts?.clients ?? []).filter((c) => here.has(c.id)).map((c) => ({ id: c.id as string | number, label: `${c.code} · ${c.name}` })),
+    ];
+  }, [opts, rowsExcept, genericLabel]);
+  const itemChoices = useMemo<ComboItem[]>(() => {
+    const rows = rowsExcept("item");
+    const plain = rows.filter((r) => r.template_id === null).map((r) => ({ id: r.id, label: `${r.code} · ${r.description}` }));
+    const tplIds = distinct(rows.map((r) => r.template_id));
+    const tpls = tplIds.flatMap((id) => {
+      const x = templateById.get(id);
+      return x ? [{ id: x.id, label: `${x.code} (${templateLabel}) · ${x.description}` }] : [];
+    });
+    return [...tpls, ...plain].sort((a, b) => a.label.localeCompare(b.label));
+  }, [rowsExcept, templateById, templateLabel]);
+  const sizeChoices = useMemo<ComboItem<string>[]>(() =>
+    distinct(rowsExcept("size").map((r) => r.size)).sort().map((x) => ({ id: x, label: x })), [rowsExcept]);
+  const colorChoices = useMemo<ComboItem<string>[]>(() =>
+    distinct(rowsExcept("color").map((r) => r.color)).sort().map((x) => ({ id: x, label: x })), [rowsExcept]);
+
+  // Variable data: only the templates (and their values) among the chosen items.
+  const varRows = rowsExcept("variable");
+  const varTemplates = distinct(varRows.map((r) => r.template_id)).flatMap((id) => {
+    const x = templateById.get(id);
+    return x && x.fields.length > 0 ? [x] : [];
+  });
+  const tpl = varTemplate !== null ? templateById.get(varTemplate) : undefined;
+  const tplRows = varRows.filter((r) => r.template_id === varTemplate);
+  const fieldChoices: ComboItem<string>[] = (tpl?.fields ?? []).filter((x) => tplRows.some((r) => r.values[x.key]))
+    .map((x) => ({ id: x.key, label: language === "ar" ? x.label_ar : x.label_en }));
+  const valueChoices: ComboItem<string>[] = varField === null ? []
+    : distinct(tplRows.map((r) => r.values[varField] ?? null)).sort().map((x) => ({ id: x, label: x }));
+
   const addVariable = () => {
-    if (!template || !field || !varValue) return;
-    const v = { template_id: template.id, field_key: field.key, value: varValue };
+    if (varTemplate === null || varField === null || varValue === null) return;
+    const v = { template_id: varTemplate, field_key: varField, value: varValue };
     if (!variables.some((x) => x.template_id === v.template_id && x.field_key === v.field_key && x.value === v.value)) {
       setVariables([...variables, v]);
     }
-    setVarValue("");
+    setVarValue(null);
   };
   const variableLabel = (v: StockCountVariable) => {
-    const tpl = opts?.templates.find((x) => x.id === v.template_id);
-    const fld = tpl?.fields.find((x) => x.key === v.field_key);
+    const tp = templateById.get(v.template_id);
+    const fld = tp?.fields.find((x) => x.key === v.field_key);
     const name = fld ? (language === "ar" ? fld.label_ar : fld.label_en) : v.field_key;
-    return `${tpl?.code ?? v.template_id} · ${name} = ${v.value}`;
+    return `${tp?.code ?? v.template_id} · ${name} = ${v.value}`;
   };
 
   const start = async () => {
     if (!ok || !warehouseId) return;
     setBusy(true);
     try {
-      const filters: StockCountFilters = byRack ? { rack_ids: rackIds.map(Number) } : {
-        rack_ids: rackIds.map(Number),
-        category_ids: categoryIds.map(Number),
+      const filters: StockCountFilters = byRack ? { rack_ids: rackIds } : {
+        rack_ids: rackIds,
+        category_ids: categoryIds,
         client_ids: clientKeys.filter((k) => k !== GENERIC).map(Number),
         generic: clientKeys.includes(GENERIC),
-        item_ids: itemIds.map(Number),
-        sizes: sizes.map(String),
-        colors: colors.map(String),
+        item_ids: itemIds,
+        sizes,
+        colors,
         variables,
       };
       const r = await stockCountApi.start({
@@ -408,89 +447,66 @@ function NewCount({ from, onStarted }: Readonly<{ from: StockCount | null; onSta
           <Input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
         </div>
 
-        <div className="grid gap-3 md:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <div className="space-y-1">
             <Label>{t("scRacks")}</Label>
-            <Chips items={racks} selected={rackIds} onChange={setRackIds} keyOf={(r) => r.id} label={(r) => r.rack_code}
+            <MultiCombobox items={rackChoices} value={rackIds} onChange={setRackIds}
               allLabel={byRack ? t("scErrNoRacks") : t("scAllRacks")} />
           </div>
           {!byRack && (
             <>
               <div className="space-y-1">
                 <Label>{t("scCategories")}</Label>
-                <Chips items={categories} selected={categoryIds} onChange={setCategoryIds} keyOf={(c) => c.id}
-                  label={(c) => `${c.code} · ${language === "ar" ? c.name_ar : c.name_en}`} allLabel={t("scAllCategories")} />
-              </div>
-              <div className="space-y-1">
-                <Label>{t("scClient")}</Label>
-                <Chips
-                  items={[...(opts?.generic ? [{ key: GENERIC as string | number, text: t("scGeneric") }] : []),
-                    ...(opts?.clients ?? []).map((c) => ({ key: c.id as string | number, text: `${c.code} · ${c.name}` }))]}
-                  selected={clientKeys} onChange={setClientKeys} keyOf={(x) => x.key} label={(x) => x.text}
-                  allLabel={t("scAllClients")} />
+                <MultiCombobox items={categoryChoices} value={categoryIds} onChange={setCategoryIds} allLabel={t("scAllCategories")} />
               </div>
               <div className="space-y-1">
                 <Label>{t("scItems")}</Label>
-                <Input value={itemSearch} placeholder={t("scSearchItems")} onChange={(e) => setItemSearch(e.target.value)} />
-                <Chips items={items} selected={itemIds} onChange={setItemIds} keyOf={(i) => i.id}
-                  label={(i) => `${i.code}${i.template ? ` (${t("scTemplate")})` : ""} · ${i.description}`}
-                  allLabel={t("scAllItems")} />
+                <MultiCombobox items={itemChoices} value={itemIds} onChange={setItemIds} allLabel={t("scAllItems")} />
+              </div>
+              <div className="space-y-1">
+                <Label>{t("scClient")}</Label>
+                <MultiCombobox items={clientChoices} value={clientKeys} onChange={setClientKeys} allLabel={t("scAllClients")} />
               </div>
               <div className="space-y-1">
                 <Label>{t("scSize")}</Label>
-                <Chips items={opts?.sizes ?? []} selected={sizes} onChange={setSizes} keyOf={(x) => x} label={(x) => x}
-                  allLabel={t("scAny")} />
+                <MultiCombobox items={sizeChoices} value={sizes} onChange={setSizes} allLabel={t("scAny")} />
               </div>
               <div className="space-y-1">
                 <Label>{t("scColor")}</Label>
-                <Chips items={opts?.colors ?? []} selected={colors} onChange={setColors} keyOf={(x) => x} label={(x) => x}
-                  allLabel={t("scAny")} />
+                <MultiCombobox items={colorChoices} value={colors} onChange={setColors} allLabel={t("scAny")} />
               </div>
-              {(opts?.templates.length ?? 0) > 0 && (
-                <div className="space-y-2 md:col-span-2">
-                  <Label>{t("scVariable")}</Label>
-                  <div className="grid gap-2 sm:grid-cols-4 items-end">
-                    <Select value={varTemplate} onValueChange={(v) => { setVarTemplate(v); setVarField(""); setVarValue(""); }}>
-                      <SelectTrigger><SelectValue placeholder={t("scTemplate")} /></SelectTrigger>
-                      <SelectContent>
-                        {opts?.templates.map((x) => <SelectItem key={x.id} value={String(x.id)}>{x.code} · {x.description}</SelectItem>)}
-                      </SelectContent>
-                    </Select>
-                    <Select value={varField} onValueChange={(v) => { setVarField(v); setVarValue(""); }} disabled={!template}>
-                      <SelectTrigger><SelectValue placeholder={t("scField")} /></SelectTrigger>
-                      <SelectContent>
-                        {template?.fields.map((x) => (
-                          <SelectItem key={x.key} value={x.key}>{language === "ar" ? x.label_ar : x.label_en}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <Select value={varValue} onValueChange={setVarValue} disabled={!field}>
-                      <SelectTrigger><SelectValue placeholder={t("scValue")} /></SelectTrigger>
-                      <SelectContent>
-                        {field?.values.map((x) => <SelectItem key={x} value={x}>{x}</SelectItem>)}
-                      </SelectContent>
-                    </Select>
-                    <Button type="button" variant="outline" disabled={!varValue} onClick={addVariable}>
-                      <Plus className="h-4 w-4 me-1" />{t("scAddValue")}
-                    </Button>
-                  </div>
-                  {variables.length > 0 && (
-                    <div className="flex flex-wrap gap-2">
-                      {variables.map((v) => (
-                        <Badge key={`${v.template_id}|${v.field_key}|${v.value}`} variant="secondary" className="gap-1">
-                          {variableLabel(v)}
-                          <button type="button" onClick={() => setVariables(variables.filter((x) => x !== v))}>
-                            <X className="h-3 w-3" />
-                          </button>
-                        </Badge>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
             </>
           )}
         </div>
+        {!byRack && (varTemplates.length > 0 || variables.length > 0) && (
+          <div className="space-y-2">
+            <Label>{t("scVariable")}</Label>
+            <div className="grid gap-2 sm:grid-cols-4 items-end">
+              <Combobox items={varTemplates.map((x) => ({ id: x.id, label: `${x.code} · ${x.description}` }))}
+                value={varTemplate} placeholder={t("scTemplate")}
+                onSelect={(id) => { setVarTemplate(id); setVarField(null); setVarValue(null); }} />
+              <Combobox items={fieldChoices} value={varField} placeholder={t("scField")} disabled={!tpl}
+                onSelect={(k) => { setVarField(k); setVarValue(null); }} />
+              <Combobox items={valueChoices} value={varValue} placeholder={t("scValue")} disabled={varField === null}
+                onSelect={setVarValue} />
+              <Button type="button" variant="outline" disabled={varValue === null} onClick={addVariable}>
+                <Plus className="h-4 w-4 me-1" />{t("scAddValue")}
+              </Button>
+            </div>
+            {variables.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {variables.map((v) => (
+                  <Badge key={`${v.template_id}|${v.field_key}|${v.value}`} variant="secondary" className="gap-1">
+                    {variableLabel(v)}
+                    <button type="button" onClick={() => setVariables(variables.filter((x) => x !== v))}>
+                      <X className="h-3 w-3" />
+                    </button>
+                  </Badge>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
         <div className="flex items-center gap-3">
           <Button onClick={start} disabled={!ok}>
             {busy ? <Loader2 className="h-4 w-4 me-2 animate-spin" /> : <ClipboardCheck className="h-4 w-4 me-2" />}
@@ -501,6 +517,11 @@ function NewCount({ from, onStarted }: Readonly<{ from: StockCount | null; onSta
       </CardContent>
     </Card>
   );
+}
+
+/** Unique non-null values, in first-seen order. */
+function distinct<T>(xs: (T | null)[]): T[] {
+  return [...new Set(xs.filter((x): x is T => x !== null))];
 }
 
 // ── One count ──────────────────────────────────────────────────────────────

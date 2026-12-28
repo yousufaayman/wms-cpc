@@ -46,16 +46,18 @@ export interface StockCountIn {
   note?: string | null;
 }
 
+/** One row per item with stock here: the page narrows each filter by the others. */
 export interface StockCountOptions {
-  clients: { id: number; code: string; name: string }[];
-  generic: boolean;
-  items: { id: number; code: string; description: string; template: boolean }[];
-  sizes: string[];
-  colors: string[];
+  items: {
+    id: number; code: string; description: string; category_id: number; client_id: number | null;
+    size: string | null; color: string | null; template_id: number | null;
+    values: Record<string, string>; rack_ids: number[];
+  }[];
   templates: {
     id: number; code: string; description: string;
-    fields: { key: string; label_en: string; label_ar: string; values: string[] }[];
+    fields: { key: string; label_en: string; label_ar: string }[];
   }[];
+  clients: { id: number; code: string; name: string }[];
 }
 
 export interface StockCountSummary {
