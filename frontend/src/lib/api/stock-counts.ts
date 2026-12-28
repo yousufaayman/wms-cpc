@@ -121,6 +121,12 @@ export interface StockCountLine {
   wrong_rack?: boolean | null;
   pack_move_id?: number | null;
   needs_fix?: boolean | null;
+  /** Re-racked while counting; where it was before. */
+  moved_during_count?: boolean;
+  moved_from_rack_code?: string | null;
+  /** Only in a save response: this save put it on the rack (was on no rack: moved_from_none). */
+  moved_now?: boolean;
+  moved_from_none?: boolean;
 }
 
 export interface StockCountDetail extends StockCount {
@@ -134,6 +140,8 @@ export interface StockCountRecordIn {
   counted_weight_kg?: number | null;
   /** Rack count: the rack it was found on (scanned first). */
   found_rack_id?: number | null;
+  /** Re-rack as it's saved (needs assign_racks): rack count = the scanned rack; sample = any rack here. */
+  move_to_rack_id?: number | null;
 }
 
 export const stockCountApi = {

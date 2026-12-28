@@ -17,6 +17,10 @@
  *   - managers see the results (system, difference, wrong rack, off %, "full
  *     recount needed" above the threshold), change the default checker, close
  *     the count once every pack is counted, or cancel it (reason).
+ *   - re-racking while counting (needs `assign_racks`, like Assign to Rack):
+ *     a rack count puts each saved pack on the scanned rack (switch, on by
+ *     default); a sample count can put the selected pack on a rack (code typed
+ *     or scanned). It still counts as off (found on the wrong rack).
  *   - admins fix after closing (an adjustment, and a move for a wrong rack;
  *     one pack, or Fix all).
  * Rules: backend/domains/stock_counts.py. Counting needs `count_stock`,
@@ -37,6 +41,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Progress } from "@/components/ui/progress";
+import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -522,6 +527,9 @@ function CountView({ id }: Readonly<{ id: number }>) {
   const [cancelOpen, setCancelOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [editChecker, setEditChecker] = useState<string | null>(null);
+  const [autoMove, setAutoMove] = useState(true);
+  const [putRack, setPutRack] = useState("");
+  const [allRacks, setAllRacks] = useState<WarehouseRack[]>([]);
   const scanRef = useRef<HTMLInputElement>(null);
   const rackRef = useRef<HTMLInputElement>(null);
   const qtyRef = useRef<HTMLInputElement>(null);
@@ -542,6 +550,16 @@ function CountView({ id }: Readonly<{ id: number }>) {
 
   const isOpen = count?.status === "open";
   const byRack = count?.mode === "rack";
+  const canMove = can("assign_racks");
+  const countWarehouse = count?.warehouse_id ?? null;
+  // Sample counts: the racks a pack can be put on (typed or scanned code, or `<id>*R`).
+  useEffect(() => {
+    if (!countWarehouse || byRack || !canMove) return;
+    warehouseRackApi.getAll(countWarehouse, 0, 1000).then(setAllRacks).catch(() => setAllRacks([]));
+  }, [countWarehouse, byRack, canMove]);
+  const putRackText = putRack.trim().toUpperCase();
+  const putRackMatch = putRackText === "" ? null : allRacks.find((r) =>
+    r.rack_code.toUpperCase() === putRackText || `${r.id}*R` === putRackText) ?? null;
   const canCount = isOpen && can("count_stock");
   const canManage = can("manage_stock_counts");
   const results = count?.can_see_results ?? false;
@@ -559,6 +577,7 @@ function CountView({ id }: Readonly<{ id: number }>) {
       return;
     }
     setSelected(line);
+    setPutRack("");
     setQty(line.counted_qty != null ? String(Number(line.counted_qty)) : "");
     setWeight(null);
     setMessage(null);
@@ -593,7 +612,8 @@ function CountView({ id }: Readonly<{ id: number }>) {
 
   const qtyN = qty.trim() === "" ? Number.NaN : Number(qty);
   const qtyOk = Number.isFinite(qtyN) && qtyN >= 0 && (!selected?.whole_units || Number.isInteger(qtyN));
-  const canSave = !!selected && qtyOk && checkerText.trim() !== "" && (!byRack || !!rack) && !busy;
+  const canSave = !!selected && qtyOk && checkerText.trim() !== "" && (!byRack || !!rack)
+    && (putRackText === "" || !!putRackMatch) && !busy;
 
   const save = async () => {
     if (!canSave || !selected) return;
@@ -602,12 +622,17 @@ function CountView({ id }: Readonly<{ id: number }>) {
       const body = {
         counted_qty: qtyN, checker: checkerText.trim(), counted_weight_kg: selected.weighs ? weight : null,
         found_rack_id: byRack ? rack?.id ?? null : null,
+        move_to_rack_id: !canMove ? null : byRack ? (autoMove ? rack?.id ?? null : null) : putRackMatch?.id ?? null,
       };
       const saved = selected.id === null
         ? await stockCountApi.addFound(id, { ...body, pack_id: selected.pack_id as number })
         : await stockCountApi.record(selected.id, body);
       localStorage.setItem(LAST_CHECKER, checkerText.trim());
-      setMessage({ ok: true, text: `${t("scSaved")}: ${saved.pack_id}*ACC = ${fmtQty(saved.counted_qty)} ${saved.uom_code ?? ""}` });
+      const moved = saved.moved_now
+        ? ` · ${saved.moved_from_none ? t("scMovedHereNone") : t("scMovedHere", { rack: saved.moved_from_rack_code ?? "" })}`
+        : "";
+      setMessage({ ok: true, text: `${t("scSaved")}: ${saved.pack_id}*ACC = ${fmtQty(saved.counted_qty)} ${saved.uom_code ?? ""}${moved}` });
+      setPutRack("");
       // Keep the checker and rack (the same pair counts a whole rack); clear the rest.
       setSelected(null);
       setQty("");
@@ -732,6 +757,11 @@ function CountView({ id }: Readonly<{ id: number }>) {
                       onClick={() => { setRack(null); setSelected(null); setTimeout(() => rackRef.current?.focus(), 0); }}>
                       {t("scChangeRack")}
                     </Button>
+                    {canMove && (
+                      <label className="flex items-center gap-2 text-sm ms-auto">
+                        <Switch checked={autoMove} onCheckedChange={setAutoMove} />{t("scAutoMove")}
+                      </label>
+                    )}
                   </div>
                 ) : (
                   <div className="relative md:w-1/2">
@@ -779,6 +809,17 @@ function CountView({ id }: Readonly<{ id: number }>) {
                     <p className="text-xs text-muted-foreground">{t("scMissingIsZero")}</p>
                     {weight !== null && <p className="text-xs">{t("scCountedWeight")}: {fmtQty(weight)}</p>}
                   </div>
+                  {!byRack && canMove && (
+                    <div className="space-y-1">
+                      <Label>{t("scPutOnRack")}</Label>
+                      <Input value={putRack} maxLength={50} className="font-mono" placeholder={t("atrPlaceholder")}
+                        onChange={(e) => setPutRack(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (putRackMatch) qtyRef.current?.focus(); } }} />
+                      {putRackText !== "" && (putRackMatch
+                        ? <p className="text-xs text-muted-foreground">{putRackMatch.rack_code}</p>
+                        : <p className="text-xs text-destructive">{t("scErrRackNotFound")}</p>)}
+                    </div>
+                  )}
                   {selected.weighs && selected.accessory_item_id && (
                     <WeighCalculator itemId={selected.accessory_item_id} unit={selected.uom_code ?? ""}
                       allowsDecimals={!selected.whole_units}
@@ -835,6 +876,11 @@ function CountView({ id }: Readonly<{ id: number }>) {
                       <div className="font-medium">{ln.pack_id}*ACC · {ln.item_code}</div>
                       <div className="text-xs text-muted-foreground">{ln.item_description}</div>
                       {ln.unplanned && <Badge variant="outline" className="mt-1">{t("scUnplanned")}</Badge>}
+                      {ln.moved_during_count && (
+                        <Badge variant="outline" className="mt-1 ms-1">
+                          {t("scMovedDuring")}{ln.moved_from_rack_code ? ` (${ln.moved_from_rack_code} → ${ln.found_rack_code ?? ""})` : ""}
+                        </Badge>
+                      )}
                     </TableCell>
                     <TableCell className="text-end">
                       {ln.counted_qty == null ? <span className="text-sm text-muted-foreground">{t("scNotCounted")}</span> : (

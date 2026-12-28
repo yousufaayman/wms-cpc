@@ -2622,6 +2622,8 @@ class StockCountRecordIn(BaseModel):
     checker: str = Field(..., min_length=1, max_length=50)
     counted_weight_kg: Optional[Decimal] = Field(None, gt=0, max_digits=10, decimal_places=3)
     found_rack_id: Optional[int] = None  # rack count: the rack it was found on (scanned first)
+    # Re-rack as it's saved (needs assign_racks): rack count = the scanned rack; sample count = any rack here.
+    move_to_rack_id: Optional[int] = None
 
 
 class StockCountFoundIn(StockCountRecordIn):
@@ -2694,6 +2696,10 @@ class StockCountLineOut(BaseModel):
     wrong_rack: Optional[bool] = None
     pack_move_id: Optional[int] = None
     needs_fix: Optional[bool] = None
+    moved_during_count: bool = False
+    moved_from_rack_code: Optional[str] = None  # where it was before a move during the count
+    moved_now: bool = False  # this save put it on the rack
+    moved_from_none: bool = False  # ... and it was on no rack before
 
 
 class StockCountRackOut(BaseModel):

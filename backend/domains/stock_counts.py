@@ -28,7 +28,13 @@ counted (a pack that can't be found is counted as 0). An open count can be
 cancelled instead (reason required): what was counted is kept, read-only,
 and its packs are free again.
 
-A count never changes stock. After closing, an admin (`adjust_accessories`)
+Re-racking while counting (like Assign to Rack, needs `assign_racks`): a
+rack count can put each saved pack on the scanned rack, a sample count on a
+rack the counter picks. The move is recorded like any pack move and linked
+on the line; the pack still counts as off (it was found on the wrong rack)
+and Fix then only handles the quantity. A pack counted as 0 isn't moved.
+
+A count never changes stock quantities. After closing, an admin (`adjust_accessories`)
 fixes a pack: one `adjustment` row of exactly counted - system (reason "Stock
 count #N"), and a wrong-rack pack is moved to the rack it was found on.
 
@@ -374,7 +380,23 @@ def scan(db: Session, count: models.StockCount, barcode: str) -> models.StockCou
     return new
 
 
-def _record(db: Session, user: models.User, line: models.StockCountLine, data) -> None:
+def _move_target(db: Session, count: models.StockCount, data) -> Optional[int]:
+    """The rack to put the pack on as it's saved (None = don't move)."""
+    target = getattr(data, "move_to_rack_id", None)
+    if target is None:
+        return None
+    if count.mode == RACK:
+        if target != data.found_rack_id:
+            raise _bad("rack_not_in_count")
+        return target
+    rack = db.get(models.WarehouseRack, target)
+    if rack is None or rack.warehouse_id != count.warehouse_id:
+        raise _bad("rack_not_found", status.HTTP_404_NOT_FOUND)
+    return target
+
+
+def _record(db: Session, user: models.User, line: models.StockCountLine, data) -> bool:
+    """Save the count on the line; returns whether the pack was moved now."""
     checker = (data.checker or "").strip()
     if not checker:
         raise _bad("no_checker")
@@ -384,32 +406,49 @@ def _record(db: Session, user: models.User, line: models.StockCountLine, data) -
             raise _bad("scan_rack")
         if data.found_rack_id not in count_rack_ids(count):
             raise _bad("rack_not_in_count")
+    target = _move_target(db, count, data)
     qty = Decimal(str(data.counted_qty))
     item = line.item
     if not item.base_uom.allows_decimals and qty != qty.to_integral_value():
         raise _bad("whole_qty")
     pack = db.get(models.AccessoryPack, line.pack_id)
     line.system_qty = posting.pack_quantity(db, line.pack_id)
-    line.rack_id = pack.rack_id
-    line.found_rack_id = data.found_rack_id if count.mode == RACK else None
+    if line.pack_move_id is None:
+        # Once moved during the count, rack_id keeps the system's rack from
+        # before the move (so the result still shows it was wrong).
+        line.rack_id = pack.rack_id
+    if count.mode == RACK:
+        line.found_rack_id = data.found_rack_id
+    elif target is not None:
+        line.found_rack_id = target
+    elif line.pack_move_id is None:
+        line.found_rack_id = None
     line.counted_qty = qty
     line.counted_weight_kg = data.counted_weight_kg if item.weighs else None
     line.counted_by = user.id
     line.checker = checker
     line.counted_at = datetime.now(timezone.utc)
+    if target is None or qty == 0 or pack.rack_id == target:
+        return False
+    mv = models.AccessoryPackMove(pack_id=pack.id, from_rack_id=pack.rack_id, to_rack_id=target, moved_by=user.id)
+    db.add(mv)
+    pack.rack_id = target
+    db.flush()
+    line.pack_move_id = mv.id
+    return True
 
 
-def record(db: Session, user: models.User, line: models.StockCountLine, data) -> models.StockCountLine:
+def record(db: Session, user: models.User, line: models.StockCountLine, data) -> Tuple[models.StockCountLine, bool]:
     """Save what was counted (base unit; 0 = the pack isn't there). Again =
     replaces the earlier count. The system quantity and rack are read now.
-    Flushes only."""
+    Flushes only. Returns (line, moved now)."""
     _open(line.count)
-    _record(db, user, line, data)
+    moved = _record(db, user, line, data)
     db.flush()
-    return line
+    return line, moved
 
 
-def add_found(db: Session, user: models.User, count: models.StockCount, data) -> models.StockCountLine:
+def add_found(db: Session, user: models.User, count: models.StockCount, data) -> Tuple[models.StockCountLine, bool]:
     """Rack count: a pack found on the rack that wasn't listed. Adds it to
     the count (`unplanned`) and saves what was counted. Flushes only."""
     _open(count)
@@ -424,9 +463,9 @@ def add_found(db: Session, user: models.User, count: models.StockCount, data) ->
         db.add(line)
         db.flush()
         db.refresh(line)
-    _record(db, user, line, data)
+    moved = _record(db, user, line, data)
     db.flush()
-    return line
+    return line, moved
 
 
 def set_default_checker(db: Session, count: models.StockCount, checker: Optional[str]) -> models.StockCount:
@@ -471,6 +510,15 @@ def is_off(line: models.StockCountLine) -> bool:
 
 def needs_adjustment(line: models.StockCountLine) -> bool:
     return bool(line.difference) and line.adjustment_posting_id is None
+
+
+def moved_during_count(line: models.StockCountLine) -> bool:
+    """Re-racked while counting (not by Fix after closing)."""
+    mv = line.pack_move
+    if mv is None:
+        return False
+    closed = line.count.closed_at
+    return closed is None or mv.moved_at <= closed
 
 
 def needs_move(line: models.StockCountLine) -> bool:

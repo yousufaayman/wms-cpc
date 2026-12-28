@@ -9,7 +9,8 @@
 - GET  /stock-counts/{id}/rack?barcode=      rack count: the rack behind a rack label
 - GET  /stock-counts/{id}/scan?barcode=      the line behind a pack label (rack
                                              count: a pack not listed comes back unsaved)
-- PUT  /stock-counts/lines/{line_id}         save a count (again = replace)
+- PUT  /stock-counts/lines/{line_id}         save a count (again = replace); move_to_rack_id
+                                             re-racks it too (needs assign_racks)
 - POST /stock-counts/{id}/found              rack count: add a pack found there + its count
 - POST /stock-counts/{id}/close              close it (every pack counted)
 - POST /stock-counts/lines/{line_id}/fix     post the difference / move the pack (admin)
@@ -24,12 +25,13 @@ Rules: backend/domains/stock_counts.py.
 """
 from typing import List
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from backend import models
 from backend.core.authz import (
     PERM_ADJUST_ACCESSORIES,
+    PERM_ASSIGN_RACKS,
     PERM_COUNT_STOCK,
     PERM_MANAGE_STOCK_COUNTS,
     has_permission,
@@ -74,6 +76,9 @@ def _line(ln: models.StockCountLine, results: bool) -> dict:
         "counted_by_name": ln.counter.username if ln.counter else None,
         "checker": ln.checker, "counted_at": ln.counted_at,
     }
+    if ln.id is not None and svc.moved_during_count(ln):
+        frm = ln.pack_move.from_rack
+        out.update({"moved_during_count": True, "moved_from_rack_code": frm.rack_code if frm else None})
     if results:
         counted = ln.counted_qty is not None
         out.update({
@@ -176,22 +181,37 @@ def scan(count_id: int, barcode: str = Query(..., max_length=50), db: Session = 
     return out
 
 
+def _may_move(db: Session, user: models.User, payload) -> None:
+    """Re-racking while counting is Assign to Rack's permission."""
+    if payload.move_to_rack_id is not None and not has_permission(db, user, PERM_ASSIGN_RACKS):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Not allowed to move packs")
+
+
+def _saved(db: Session, line: models.StockCountLine, moved: bool, user: models.User) -> dict:
+    db.commit()
+    db.refresh(line)
+    out = _line(line, _results(db, user))
+    if moved:
+        frm = line.pack_move.from_rack
+        out.update({"moved_now": True, "moved_from_rack_code": frm.rack_code if frm else None,
+                    "moved_from_none": frm is None})
+    return out
+
+
 @router.put("/lines/{line_id}", response_model=StockCountLineOut)
 def record(line_id: int, payload: StockCountRecordIn, db: Session = Depends(get_db),
            current_user: models.User = _COUNT):
-    line = svc.record(db, current_user, svc.get_line_or_404(db, line_id), payload)
-    db.commit()
-    db.refresh(line)
-    return _line(line, _results(db, current_user))
+    _may_move(db, current_user, payload)
+    line, moved = svc.record(db, current_user, svc.get_line_or_404(db, line_id), payload)
+    return _saved(db, line, moved, current_user)
 
 
 @router.post("/{count_id}/found", response_model=StockCountLineOut, status_code=status.HTTP_201_CREATED)
 def add_found(count_id: int, payload: StockCountFoundIn, db: Session = Depends(get_db),
               current_user: models.User = _COUNT):
-    line = svc.add_found(db, current_user, svc.get_count_or_404(db, count_id), payload)
-    db.commit()
-    db.refresh(line)
-    return _line(line, _results(db, current_user))
+    _may_move(db, current_user, payload)
+    line, moved = svc.add_found(db, current_user, svc.get_count_or_404(db, count_id), payload)
+    return _saved(db, line, moved, current_user)
 
 
 @router.post("/{count_id}/close", response_model=StockCountDetail)

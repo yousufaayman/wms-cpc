@@ -304,6 +304,60 @@ def test_wrong_rack_fix_refused_when_moved_since(client, db, s):
     _code(client.post(f"{SC}lines/{ln['id']}/fix", headers=s["admin"]), 400, "moved_since")
 
 
+def test_rerack_while_counting_a_rack(client, db, s):
+    a1, a2 = s["place"]["a1"], s["place"]["a2"]
+    c = _one(client, s, mode="rack", filters={"rack_ids": [a1.id]})
+    stray = next(p for p in s["packs"] if p.rack_id == a2.id)
+    body = {"pack_id": stray.id, "counted_qty": "100", "checker": "E-7", "found_rack_id": a1.id}
+    _code(client.post(f"{SC}{c['id']}/found", json={**body, "move_to_rack_id": a2.id}, headers=s["w"]),
+          400, "rack_not_in_count")
+    r = client.post(f"{SC}{c['id']}/found", json={**body, "move_to_rack_id": a1.id}, headers=s["w"])
+    assert r.status_code == 201, r.text
+    assert r.json()["moved_now"] is True and r.json()["moved_from_rack_code"] == a2.rack_code
+    db.expire_all()
+    assert db.get(models.AccessoryPack, stray.id).rack_id == a1.id
+    # Saving again on the same rack doesn't move it twice.
+    again = client.post(f"{SC}{c['id']}/found", json={**body, "move_to_rack_id": a1.id}, headers=s["w"]).json()
+    assert again["moved_now"] is False and again["moved_during_count"] is True
+    _count_all(client, s, c, found_rack_id=a1.id, move_to_rack_id=a1.id)   # the listed ones are already on a1
+
+    got = client.get(f"{SC}{c['id']}", headers=s["mgr"]).json()
+    line = next(ln for ln in got["lines"] if ln["pack_id"] == stray.id)
+    assert line["wrong_rack"] and line["off"] and line["moved_during_count"] and line["rack_id"] == a2.id
+    assert line["needs_fix"] is False and got["summary"]["to_fix"] == 0 and got["summary"]["wrong_rack"] == 1
+    assert sum(1 for ln in got["lines"] if ln["moved_during_count"]) == 1
+    client.post(f"{SC}{c['id']}/close", headers=s["mgr"])
+    assert client.get(f"{SC}{c['id']}", headers=s["mgr"]).json()["lines"][0]["needs_fix"] is False
+
+
+def test_rerack_while_counting_a_sample(client, db, monkeypatch, s):
+    a2, other = s["place"]["a2"], s["place"]["other"]
+    c = _one(client, s, sample_pct=100, **THR(s))   # 2 thread packs on a1
+    first, second = c["lines"]
+    url = f"{SC}lines/{first['id']}"
+    _code(client.put(url, json={"counted_qty": "6", "checker": "E-7", "move_to_rack_id": other.id}, headers=s["w"]),
+          404, "rack_not_found")
+    r = client.put(url, json={"counted_qty": "6", "checker": "E-7", "move_to_rack_id": a2.id}, headers=s["w"]).json()
+    assert r["moved_now"] is True and r["moved_from_rack_code"] == s["place"]["a1"].rack_code
+    # A recount without a rack keeps the move and the rack it was on before.
+    r = client.put(url, json={"counted_qty": "6", "checker": "E-7"}, headers=s["mgr"]).json()
+    assert r["moved_during_count"] is True and r["wrong_rack"] is True and r["rack_id"] == s["place"]["a1"].id
+    # Counted as 0 = not found: not moved.
+    z = client.put(f"{SC}lines/{second['id']}", json={"counted_qty": "0", "checker": "E-7", "move_to_rack_id": a2.id},
+                   headers=s["w"]).json()
+    assert z["moved_now"] is False and z["pack_move_id"] is None
+    db.expire_all()
+    assert db.get(models.AccessoryPack, first["pack_id"]).rack_id == a2.id
+    assert db.get(models.AccessoryPack, second["pack_id"]).rack_id == s["place"]["a1"].id
+
+    # Re-racking needs assign_racks.
+    from backend.api.v1.endpoints import stock_counts as ep
+    real = ep.has_permission
+    monkeypatch.setattr(ep, "has_permission", lambda db, u, perm: perm != ep.PERM_ASSIGN_RACKS and real(db, u, perm))
+    assert client.put(url, json={"counted_qty": "6", "checker": "E-7", "move_to_rack_id": a2.id},
+                      headers=s["w"]).status_code == 403
+
+
 # ── 4. Results + closing + cancelling ───────────────────────────────────────
 
 def test_results_and_closing(client, s):
