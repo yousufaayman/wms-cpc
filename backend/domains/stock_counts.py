@@ -3,8 +3,10 @@
 A manager starts one or more counts at once. Two modes:
 - **sample**: a share of the packs with stock (10% by default, 100% = full
   count) that match the filters (racks, categories, clients / generic, items
-  or templates, sizes, colors, variable values). Picked at random right away
-  and saved as the count's lines.
+  or templates, sizes, colors, variable values). Picked at random **per item**
+  (that share of each item's packs, at least one pack of every item, so a
+  small item like a label with one pack is never skipped) right away and
+  saved as the count's lines.
 - **rack**: every pack the system has on the chosen racks (100%). The counter
   scans a rack label, then every pack found there; a pack that wasn't listed
   is added while counting (`unplanned`). A pack found on another rack than
@@ -246,6 +248,18 @@ def _groups(rows, split: str, filters: dict, mode: str) -> List[Tuple[dict, list
     return out
 
 
+def _sample_per_item(rng: random.SystemRandom, rows: list, pct: Decimal) -> list:
+    """`pct` % of each item's packs (rounded up), at least one per item."""
+    by_item: Dict[int, list] = {}
+    for r in rows:
+        by_item.setdefault(r.accessory_item_id, []).append(r)
+    picked = []
+    for packs in by_item.values():
+        take = min(len(packs), max(1, math.ceil(len(packs) * pct / 100)))
+        picked += rng.sample(packs, take)
+    return picked
+
+
 def start(db: Session, user: models.User, data) -> Tuple[List[models.StockCount], int]:
     """Pick the packs and save the count(s). Returns (counts, packs skipped
     because they're already in an open count). Flushes only."""
@@ -274,8 +288,7 @@ def start(db: Session, user: models.User, data) -> Tuple[List[models.StockCount]
     rng = random.SystemRandom()
     counts = []
     for f, group in groups:
-        take = min(len(group), max(1, math.ceil(len(group) * pct / 100))) if group else 0
-        picked = sorted(rng.sample(group, take), key=lambda r: r.pack_id)
+        picked = sorted(_sample_per_item(rng, group, pct), key=lambda r: r.pack_id)
         count = _COUNT(
             warehouse_id=data.warehouse_id, mode=mode, sample_pct=pct,
             threshold_pct=Decimal(str(data.threshold_pct)), filters=f, scope=_scope_text(db, f),

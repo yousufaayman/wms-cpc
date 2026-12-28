@@ -95,11 +95,24 @@ THR = lambda s: {"filters": {"category_ids": [s["setup"]["thr"].id]}}  # noqa: E
 
 def test_start_picks_a_random_share(client, s):
     c = _one(client, s, sample_pct=10)
-    # 12 packs with stock (the emptied one is left out): 10% -> ceil(1.2) = 2
+    # Per item (the emptied pack is left out): elastic 10 packs -> 1, thread 2 packs -> ceil(0.2) = 1
     assert len(c["lines"]) == 2 and c["status"] == "open" and c["mode"] == "sample"
+    assert {ln["accessory_item_id"] for ln in c["lines"]} == {s["elastic"], s["thread"]}
     assert c["summary"] == {"total": 2, "counted": 0, "off": 0, "off_pct": "0", "needs_recount": False,
                             "to_fix": 0, "wrong_rack": 0, "unplanned": 0}
     assert s["packs"][-1].id not in {ln["pack_id"] for ln in c["lines"]}
+
+
+def test_sample_takes_every_item(client, db, s):
+    """A small item (one pack) is never skipped; big ones get their share."""
+    label = _create(client, s["mgr"], s["setup"], description="Care label").json()["id"]
+    ledger.receive(db, s["worker"].id, s["wh"].id, [NewPack(label, Decimal(90))])
+    db.commit()
+    c = _one(client, s, sample_pct=30)
+    per_item = {}
+    for ln in c["lines"]:
+        per_item[ln["accessory_item_id"]] = per_item.get(ln["accessory_item_id"], 0) + 1
+    assert per_item == {s["elastic"]: 3, s["thread"]: 1, label: 1}   # ceil(3.0), ceil(0.6), at least 1
 
 
 def test_several_open_counts_skip_taken_packs(client, s):

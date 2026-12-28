@@ -415,6 +415,7 @@ function NewCount({ from, onStarted }: Readonly<{ from: StockCount | null; onSta
             <div className="space-y-1">
               <Label>{t("scSharePct")}</Label>
               <Input type="number" min="1" max="100" value={share} onChange={(e) => setShare(e.target.value)} />
+              <p className="text-xs text-muted-foreground">{t("scPerItemHint")}</p>
               <div className="flex gap-2">
                 <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={() => setShare("10")}>{t("scSpot")} 10%</Button>
                 <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={() => setShare("100")}>{t("scFull")}</Button>
