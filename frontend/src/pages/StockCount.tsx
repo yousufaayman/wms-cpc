@@ -270,8 +270,7 @@ function NewCount({ from, onStarted }: Readonly<{ from: StockCount | null; onSta
 
   useEffect(() => {
     if (!warehouseId) return;
-    warehouseRackApi.getAll(warehouseId, 0, 1000)
-      .then((r) => setRacks([...r].sort((a, b) => a.rack_code.localeCompare(b.rack_code)))).catch(() => setRacks([]));
+    fetchAllRacks(warehouseId).then(setRacks).catch(() => setRacks([]));
     // Returnable tools aren't packs: their categories can't be counted here.
     accessoryCategoryApi.getAll(true).then((c) => setCategories(c.filter((x) => !x.tracked))).catch(() => setCategories([]));
     stockCountApi.options(warehouseId).then(setOpts).catch(() => setOpts(null));
@@ -519,6 +518,17 @@ function NewCount({ from, onStarted }: Readonly<{ from: StockCount | null; onSta
   );
 }
 
+/** Every rack of a warehouse, by code (the API gives at most 100 at a time). */
+async function fetchAllRacks(warehouseId: number): Promise<WarehouseRack[]> {
+  const all: WarehouseRack[] = [];
+  for (let skip = 0; ; skip += 100) {
+    const batch = await warehouseRackApi.getAll(warehouseId, skip, 100);
+    all.push(...batch);
+    if (batch.length < 100) break;
+  }
+  return all.sort((a, b) => a.rack_code.localeCompare(b.rack_code));
+}
+
 /** Unique non-null values, in first-seen order. */
 function distinct<T>(xs: (T | null)[]): T[] {
   return [...new Set(xs.filter((x): x is T => x !== null))];
@@ -577,7 +587,7 @@ function CountView({ id }: Readonly<{ id: number }>) {
   // Sample counts: the racks a pack can be put on (typed or scanned code, or `<id>*R`).
   useEffect(() => {
     if (!countWarehouse || byRack || !canMove) return;
-    warehouseRackApi.getAll(countWarehouse, 0, 1000).then(setAllRacks).catch(() => setAllRacks([]));
+    fetchAllRacks(countWarehouse).then(setAllRacks).catch(() => setAllRacks([]));
   }, [countWarehouse, byRack, canMove]);
   const putRackText = putRack.trim().toUpperCase();
   const putRackMatch = putRackText === "" ? null : allRacks.find((r) =>
