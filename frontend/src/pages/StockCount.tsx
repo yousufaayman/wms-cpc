@@ -304,11 +304,9 @@ function NewCount({ from, onStarted }: Readonly<{ from: StockCount | null; onSta
 
   const templateById = useMemo(() => new Map((opts?.templates ?? []).map((x) => [x.id, x])), [opts]);
 
-  const rackChoices = useMemo<ComboItem[]>(() => {
-    if (byRack) return racks.map((r) => ({ id: r.id, label: r.rack_code }));
-    const here = new Set(rowsExcept("rack").flatMap((r) => r.rack_ids));
-    return racks.filter((r) => here.has(r.id)).map((r) => ({ id: r.id, label: r.rack_code }));
-  }, [byRack, racks, rowsExcept]);
+  // Racks are always all listed (user): one with no matching packs gives
+  // "No packs match" on Start.
+  const rackChoices = useMemo<ComboItem[]>(() => racks.map((r) => ({ id: r.id, label: r.rack_code })), [racks]);
   const categoryChoices = useMemo<ComboItem[]>(() => {
     const here = new Set(rowsExcept("category").map((r) => r.category_id));
     return categories.filter((c) => here.has(c.id))
