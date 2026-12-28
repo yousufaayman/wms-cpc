@@ -38,6 +38,7 @@ from .endpoints import (
     accessory_requirements,
     returnable_tools,
     needle_exchanges,
+    stock_counts,
     rack_assignments,
 )
 
@@ -90,3 +91,6 @@ api_router.include_router(accessory_analytics.router, prefix="/analytics/accesso
 # Needles (item 29): also 404 while FEATURE_NEEDLES is off.
 api_router.include_router(needle_exchanges.router, prefix="/needle-exchanges", tags=["needle-exchanges"],
                           dependencies=_ACCESSORIES + [Depends(require_feature("needles"))])
+# Stock counts (item 36): warehouse-neutral, so no feature flag here; each call
+# checks the warehouse's `stock_count` module (Accessory: behind accessories).
+api_router.include_router(stock_counts.router, prefix="/stock-counts", tags=["stock-counts"], dependencies=_WT_OR_ADMIN)

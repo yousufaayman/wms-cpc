@@ -77,7 +77,11 @@ PERM_OPERATIONS = "operations"
 #   needle_exchange            needle exchanges (item 29)
 #   needle_setup               a needle exchange for a new machine set-up, the
 #                              only kind with no needles returned (D-3)
-#   adjust_accessories         adjustments, write-offs, opening balance (admin only)
+#   adjust_accessories         adjustments, write-offs, opening balance, fixing a
+#                              stock count difference (admin only)
+# Stock counts (item 36, warehouse-neutral):
+#   count_stock                enter counts on an open stock count
+#   manage_stock_counts        start / close a stock count, see the results
 # JO accessory requirements are written by another system; WMS only reads
 # them, so there is no permission to manage them.
 PERM_MANAGE_ACCESSORY_ITEMS = "manage_accessory_items"
@@ -87,6 +91,8 @@ PERM_ISSUE_ACCESSORIES = "issue_accessories"
 PERM_NEEDLE_EXCHANGE = "needle_exchange"
 PERM_NEEDLE_SETUP = "needle_setup"
 PERM_ADJUST_ACCESSORIES = "adjust_accessories"
+PERM_COUNT_STOCK = "count_stock"
+PERM_MANAGE_STOCK_COUNTS = "manage_stock_counts"
 
 ROLE_PERMISSIONS = {
     ROLE_W_MANAGER: {
@@ -104,6 +110,8 @@ ROLE_PERMISSIONS = {
         PERM_ISSUE_ACCESSORIES,
         PERM_NEEDLE_EXCHANGE,
         PERM_NEEDLE_SETUP,
+        PERM_COUNT_STOCK,
+        PERM_MANAGE_STOCK_COUNTS,
     },
     ROLE_W_WORKER: {
         PERM_CREATE_RECEIPTS,
@@ -113,6 +121,7 @@ ROLE_PERMISSIONS = {
         PERM_RECEIVE_ACCESSORIES,
         PERM_ISSUE_ACCESSORIES,
         PERM_NEEDLE_EXCHANGE,
+        PERM_COUNT_STOCK,
     },
     ROLE_GEN_OPS: {
         PERM_MANAGE_EXPECTED_DELIVERIES,

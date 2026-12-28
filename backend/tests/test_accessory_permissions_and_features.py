@@ -13,6 +13,8 @@ EXPECTED = {
     "issue_accessories":          {"W_Manager", "W_Worker"},
     "needle_exchange":            {"W_Manager", "W_Worker"},
     "adjust_accessories":         set(),
+    "count_stock":                {"W_Manager", "W_Worker"},  # item 36
+    "manage_stock_counts":        {"W_Manager"},              # item 36
 }
 
 

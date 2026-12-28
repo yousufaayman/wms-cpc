@@ -62,7 +62,7 @@ export const warehouseRackApi = {
     if (skip !== undefined) params.append("skip", String(skip));
     if (limit !== undefined) params.append("limit", String(limit));
     const query = params.toString();
-    return api.request<WarehouseRack[]>(`/warehouse-racks${query ? `?${query}` : ""}`);
+    return api.request<WarehouseRack[]>(`/warehouse-racks/${query ? `?${query}` : ""}`);
   },
   getById: (id: number) => api.request<WarehouseRack>(`/warehouse-racks/${id}`),
   getContents: (id: number) => api.request<RackContents>(`/warehouse-racks/${id}/contents`),

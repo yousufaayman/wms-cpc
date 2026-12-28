@@ -84,3 +84,56 @@ export function Combobox<T extends number | string = number>({
     </Popover>
   );
 }
+
+/**
+ * Searchable multi-select dropdown (item 36 Stock Count filters). Nothing
+ * ticked = `allLabel` (no filter). The button shows the ticked labels; a
+ * ticked value that's no longer offered stays listed so it can be unticked.
+ */
+export function MultiCombobox<T extends number | string = number>({
+  items, value, onChange, allLabel, disabled = false,
+}: Readonly<{
+  items: ComboItem<T>[];
+  value: NoInfer<T>[];
+  onChange: (ids: NoInfer<T>[]) => void;
+  allLabel: string;
+  disabled?: boolean;
+}>) {
+  const [open, setOpen] = useState(false);
+  const { t } = useTranslation();
+  const toggle = (id: T) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
+  const labels = value.map((id) => items.find((i) => i.id === id)?.label ?? String(id));
+  const shown = labels.length === 0 ? allLabel
+    : labels.length <= 2 ? labels.join(", ") : `${labels.slice(0, 2).join(", ")} +${labels.length - 2}`;
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button variant="outline" role="combobox" className="w-full min-w-0 justify-between font-normal" disabled={disabled}>
+          <span className={`truncate ${labels.length === 0 ? "text-muted-foreground" : ""}`}>{shown}</span>
+          <ChevronsUpDown className="ms-2 h-4 w-4 shrink-0 opacity-50" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-[--radix-popover-trigger-width] min-w-64 p-0" align="start">
+        <Command>
+          <CommandInput placeholder={t('search')} />
+          <CommandList>
+            <CommandEmpty>{t('noResults')}</CommandEmpty>
+            <CommandGroup>
+              {items.map((item) => (
+                <CommandItem key={String(item.id)} value={`${item.label}\u200b${item.id}`} onSelect={() => toggle(item.id)}>
+                  <Check className={`me-2 h-4 w-4 ${value.includes(item.id) ? "opacity-100" : "opacity-0"}`} />
+                  {item.label}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </CommandList>
+          {value.length > 0 && (
+            <div className="border-t p-1">
+              <Button variant="ghost" size="sm" className="w-full" onClick={() => onChange([])}>{t('clearAll')}</Button>
+            </div>
+          )}
+        </Command>
+      </PopoverContent>
+    </Popover>
+  );
+}

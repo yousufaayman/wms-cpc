@@ -126,6 +126,12 @@ def find_rack(db: Session, warehouse_id: int, barcode: str) -> models.WarehouseR
     warehouse. 404 `rack_not_found`; 400 `rack_twice` when two racks of this
     warehouse share the code (fix it in Manage Racks)."""
     ensure_module(db, warehouse_id, MODULE)
+    return rack_by_label(db, warehouse_id, barcode)
+
+
+def rack_by_label(db: Session, warehouse_id: int, barcode: str) -> models.WarehouseRack:
+    """find_rack without the module check, for other pages that scan rack
+    labels (stock counts, item 36). Same refusals."""
     text = (barcode or "").strip()
     match = _RACK_ID_RE.match(text.upper())
     if match:
