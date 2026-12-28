@@ -12,9 +12,10 @@ cancels one Add and `POST /receive/pack/{pack_id}/undo` one pack of it (its
 receiver or an admin, while the packs are unused).
 
 Item 24 dashboard reads: `GET /lookup` (Trim Code Lookup: by our code or a
-reference code, with stock here) and `GET /attention` (Needs Attention counts).
+reference code, with stock here), `GET /attention` (Needs Attention counts) and
+`GET /stock-levels` (+ `/stock-levels/{item_id}`): items against their minimum stock (item 39).
 """
-from typing import Annotated, List
+from typing import Annotated, List, Optional
 
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
@@ -26,6 +27,7 @@ from backend.core.warehouse_modules import ensure_module
 from backend.crud import accessory_dashboard
 from backend.crud import accessory_packs as crud
 from backend.domains.accessories import receiving
+from backend.domains.accessories import stock_levels as levels_svc
 from backend.domains.posting import accessory as accessory_posting
 from backend.schemas import (
     AccessoryAttention,
@@ -39,6 +41,7 @@ from backend.schemas import (
     AccessoryPosting,
     AccessoryReceiveIn,
     AccessoryReceiveOut,
+    AccessoryStockLevel,
     AccessoryStockPage,
     AccessoryStockSearch,
 )
@@ -80,6 +83,20 @@ def attention(warehouse_id: int = Query(...), db: Session = Depends(get_db)):
     """Dashboard Needs Attention counts (item 24) for one Accessory warehouse."""
     ensure_module(db, warehouse_id, crud.MODULE)
     return accessory_dashboard.attention(db, warehouse_id)
+
+
+@router.get("/stock-levels", response_model=List[AccessoryStockLevel])
+def stock_levels(warehouse_id: int = Query(...), db: Session = Depends(get_db)):
+    """Item 39: every item with a minimum, emptiest first (Stock levels widget)."""
+    ensure_module(db, warehouse_id, crud.MODULE)
+    return levels_svc.levels(db, warehouse_id)
+
+
+@router.get("/stock-levels/{item_id}", response_model=Optional[AccessoryStockLevel])
+def stock_level(item_id: int, warehouse_id: int = Query(...), db: Session = Depends(get_db)):
+    """Item 39: one item's level (null = no minimum), for the issue warning."""
+    ensure_module(db, warehouse_id, crud.MODULE)
+    return levels_svc.item_level(db, warehouse_id, item_id)
 
 
 @router.post("/receive", response_model=AccessoryReceiveOut, status_code=status.HTTP_201_CREATED)

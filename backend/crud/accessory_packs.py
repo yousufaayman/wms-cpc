@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from backend.core.warehouse_modules import ensure_module
 from backend.crud.accessory_items import ensure_stockable, get_item_or_404, matching_item_ids
 from backend.domains.accessories.pack_barcode import parse_pack_barcode
+from backend.domains.accessories.stock_levels import below_minimum_ids
 from backend.models import (
     AccessoryItem,
     AccessoryPack,
@@ -220,6 +221,10 @@ def stock_summary(db: Session, search: AccessoryStockSearch) -> Tuple[List[dict]
     conditions += _item_conditions(_STOCK.accessory_item_id, search)
     if not search.include_empty:
         conditions.append(_STOCK.on_hand > 0)
+    if search.below_min and search.group_by == "item":
+        # Item 39: only items below their minimum in this warehouse.
+        below = below_minimum_ids(db, search.warehouse_id) if search.warehouse_id is not None else set()
+        conditions.append(_STOCK.accessory_item_id.in_(below))
 
     # Variants folded under their template: key = the template (or the item
     # itself when it isn't a variant).

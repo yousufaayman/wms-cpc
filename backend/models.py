@@ -347,6 +347,8 @@ class AccessoryItem(Base):
             "weight_tolerance_pct IS NULL OR (weight_tolerance_pct > 0 AND weight_tolerance_pct <= 100)",
             name="ck_accessory_items_weight_tolerance",
         ),
+        # Item 39: NULL = no minimum.
+        CheckConstraint("min_stock IS NULL OR min_stock > 0", name="ck_accessory_items_min_stock"),
         Index("ix_accessory_items_parent_template", "parent_template_id"),
         Index("ix_accessory_items_merged_into", "merged_into_id"),
         Index(
@@ -395,6 +397,9 @@ class AccessoryItem(Base):
     # variant follows its template's switch and tolerance (see `weighs`).
     count_by_weight = Column(Boolean, nullable=False, server_default="false")
     weight_tolerance_pct = Column(NUMERIC(5, 2), nullable=True)
+    # Item 39: minimum stock in the base unit (plain items and variants only,
+    # never a template; `domains/accessories/stock_levels.py`). NULL = none.
+    min_stock = Column(NUMERIC(14, 4), nullable=True)
 
     category = relationship("AccessoryCategory", foreign_keys=[category_id])
     client = relationship("Client", foreign_keys=[client_id])

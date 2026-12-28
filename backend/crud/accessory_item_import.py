@@ -23,6 +23,7 @@ Arabic. Columns are read by position, so a sheet in either language works.
 """
 import io
 from dataclasses import dataclass, field
+from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException, status
@@ -52,7 +53,7 @@ SEP = " · "  # between a code and its name in the dropdown values
 # Column order of the Items sheet (and the result sheet, after the code).
 COLUMNS = (
     "category", "client", "base_unit", "description", "color", "size",
-    "ref_owner", "ref_code", "ref_description",
+    "ref_owner", "ref_code", "ref_description", "min_stock",
 )
 REQUIRED = {"category", "description", "ref_code"}  # ref_owner: see _check_row
 MAX_LEN = {"description": 255, "color": 100, "size": 50, "ref_code": 100, "ref_description": 255}
@@ -70,6 +71,7 @@ _LABELS: Dict[str, Dict[str, str]] = {
         "ref_owner": "Reference owner",
         "ref_code": "Reference code",
         "ref_description": "Reference description",
+        "min_stock": "Minimum stock",
         "item_code": "Item code",
         "kind_client": "Client",
         "kind_supplier": "Supplier",
@@ -85,6 +87,8 @@ _LABELS: Dict[str, Dict[str, str]] = {
         "help_ref_owner": "Whose code this is: a client or a supplier. Leave empty on a client item to use that client.",
         "help_ref_code": "Required. The trim code exactly as written on their BOM or packing list.",
         "help_ref_description": "Optional. Their description, as given.",
+        "help_min_stock": "Optional. The lowest stock to keep, in the base unit (a whole number for "
+                           "units like pieces). Leave empty for no minimum.",
         "help_rules": "One row = one new item. The system makes the item codes. Up to 500 rows. "
                       "Only plain items: add variants, more references and unit conversions on the item screen afterwards.",
     },
@@ -100,6 +104,7 @@ _LABELS: Dict[str, Dict[str, str]] = {
         "ref_owner": "صاحب الكود",
         "ref_code": "كود المرجع",
         "ref_description": "وصف المرجع",
+        "min_stock": "الحد الأدنى للمخزون",
         "item_code": "كود الصنف",
         "kind_client": "عميل",
         "kind_supplier": "مورد",
@@ -115,6 +120,8 @@ _LABELS: Dict[str, Dict[str, str]] = {
         "help_ref_owner": "صاحب هذا الكود: عميل أو مورد. اتركه فارغًا في صنف العميل لاستخدام نفس العميل.",
         "help_ref_code": "مطلوب. الكود كما هو مكتوب في قائمة الخامات أو قائمة التعبئة.",
         "help_ref_description": "اختياري. وصفهم كما هو.",
+        "help_min_stock": "اختياري. أقل كمية يجب الاحتفاظ بها، بالوحدة الأساسية (رقم صحيح لوحدات مثل القطعة). "
+                           "اتركه فارغًا لعدم وجود حد أدنى.",
         "help_rules": "كل صف = صنف جديد. النظام يعطي أكواد الأصناف. حتى 500 صف. "
                       "أصناف عادية فقط: أضف الأشكال والمراجع الإضافية وتحويلات الوحدات من شاشة الصنف بعد ذلك.",
     },
@@ -422,6 +429,24 @@ def _check_ref_code(db: Session, r: _Row, owner: Tuple[Optional[int], Optional[i
             r.error("ref_taken", item_code=taken.item.code)
 
 
+def _check_min_stock(r: _Row, uom: Optional[Uom]) -> Optional[Decimal]:
+    """Item 39: optional, > 0, in the base unit, whole when the unit is."""
+    text = r.values["min_stock"]
+    if not text:
+        return None
+    try:
+        value = Decimal(text.replace(",", ""))
+    except InvalidOperation:
+        value = None
+    if value is None or not value.is_finite() or value <= 0 or value >= Decimal("1e10"):
+        r.error("bad_number", field="min_stock", value=text)
+        return None
+    if uom is not None and not uom.allows_decimals and value != value.to_integral_value():
+        r.error("whole_number", field="min_stock", value=text)
+        return None
+    return value.quantize(Decimal("0.0001"))
+
+
 def _check_row(db: Session, lists: _Lists, r: _Row) -> None:
     """Check one row like the item form does; on success set `r.payload`."""
     _check_text(r)
@@ -430,6 +455,7 @@ def _check_row(db: Session, lists: _Lists, r: _Row) -> None:
     uom = _check_unit(lists, r, category)
     owner = _check_owner(lists, r, client)
     _check_ref_code(db, r, owner)
+    min_stock = _check_min_stock(r, uom)
     if r.errors or category is None or uom is None:
         return
     v = r.values
@@ -440,6 +466,7 @@ def _check_row(db: Session, lists: _Lists, r: _Row) -> None:
         color=v["color"],
         size=v["size"],
         base_uom_id=uom.id,
+        min_stock=min_stock,
         refs=[AccessoryItemRefIn(
             client_id=owner[0], supplier_id=owner[1],
             ref_code=v["ref_code"], ref_description=v["ref_description"],

@@ -361,6 +361,8 @@ class AccessoryItemCreate(BaseModel):
     # Item 32: None = the category's default. The tolerance is admin only.
     count_by_weight: Optional[bool] = None
     weight_tolerance_pct: Optional[Decimal] = Field(None, gt=0, le=100)
+    # Item 39: minimum stock in the base unit; None = no minimum.
+    min_stock: Optional[Decimal] = Field(None, gt=0, max_digits=14, decimal_places=4)
 
     _norm_desc = field_validator("description", mode="before")(_strip)
     _norm_opt = field_validator("color", "size", mode="before")(_blank_to_none)
@@ -377,6 +379,8 @@ class AccessoryItemUpdate(BaseModel):
     # Item 32. Tolerance: admin only; send null to go back to the default (3%).
     count_by_weight: Optional[bool] = None
     weight_tolerance_pct: Optional[Decimal] = Field(None, gt=0, le=100)
+    # Item 39: send null to remove the minimum.
+    min_stock: Optional[Decimal] = Field(None, gt=0, max_digits=14, decimal_places=4)
 
     _norm_desc = field_validator("description", mode="before")(_strip)
     _norm_opt = field_validator("color", "size", mode="before")(_blank_to_none)
@@ -470,6 +474,7 @@ class AccessoryItem(BaseModel):
     weight_tolerance_pct: Optional[Decimal] = None
     weighs: bool = False
     tolerance_pct: Optional[Decimal] = None
+    min_stock: Optional[Decimal] = None  # item 39
 
     class Config:
         from_attributes = True
@@ -889,10 +894,11 @@ class AccessoryItemMergeOut(BaseModel):
 class AccessoryImportMessage(BaseModel):
     """One problem on a row, as a code the screen translates. `field` is a
     column key (category, client, base_unit, description, color, size,
-    ref_owner, ref_code, ref_description)."""
+    ref_owner, ref_code, ref_description, min_stock)."""
     code: Literal[
         "required", "too_long", "unknown", "switched_off", "no_client_code",
         "other_client", "ref_taken", "ref_twice", "similar_item", "similar_row",
+        "bad_number", "whole_number",
     ]
     field: Optional[str] = None
     value: Optional[str] = None
@@ -982,8 +988,26 @@ class AccessoryStockSearch(StockItemFilters):
     rack_id: Optional[int] = None
     unracked: bool = False
     include_empty: bool = False
+    # Item 39: only items below their minimum stock in this warehouse.
+    below_min: bool = False
     limit: int = Field(50, ge=1, le=500)
     offset: int = Field(0, ge=0)
+
+
+class AccessoryStockLevel(BaseModel):
+    """Item 39: an item with a minimum, against its free stock in one
+    warehouse (base unit). status red < minimum <= amber < 1.5 x minimum <= green."""
+    accessory_item_id: int
+    code: str
+    description: str
+    template_id: Optional[int] = None
+    uom_code: Optional[str] = None
+    min_stock: Decimal
+    on_hand: Decimal
+    held: Decimal
+    free: Decimal
+    level_pct: Decimal
+    status: Literal["red", "amber", "green"]
 
 
 class AccessoryLookupRef(BaseModel):

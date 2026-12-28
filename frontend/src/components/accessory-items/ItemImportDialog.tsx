@@ -41,6 +41,7 @@ const COLUMN_LABEL: Record<ImportColumn, TranslationKey> = {
   ref_owner: "accImportRefOwner",
   ref_code: "accRefCode",
   ref_description: "accRefDescription",
+  min_stock: "msMinStock",
 };
 
 /** Server answers for a bad file (HTTP 400 detail) → the sentence to show. */
@@ -96,6 +97,8 @@ export function ItemImportDialog({ open, onOpenChange, onCreated }: Readonly<{
       case "ref_twice": return t("accImportRefTwice", { row: m.row });
       case "similar_item": return t("accImportLooksLikeItem", { code: m.item_code });
       case "similar_row": return t("accImportLooksLikeRow", { row: m.row });
+      case "bad_number": return t("msImportBadNumber", { value: m.value });
+      case "whole_number": return t("msImportWholeNumber", { value: m.value });
     }
   };
 
