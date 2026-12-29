@@ -316,9 +316,12 @@ function ReturnTab({ warehouseId, presetJo, racks, print }: Readonly<{
             </TableHeader>
             <TableBody>
               {lines.map((l) => (
-                <TableRow key={l.jo_requirement_id}>
+                <TableRow key={`${l.jo_requirement_id ?? "t"}-${l.accessory_item_id}`}>
                   <TableCell className="font-mono">{l.item_code}</TableCell>
-                  <TableCell>{l.item_description}</TableCell>
+                  <TableCell>
+                    {l.item_description}
+                    {l.jo_requirement_id == null && <div className="text-xs text-muted-foreground">{t("joTrackedOnly")}</div>}
+                  </TableCell>
                   <TableCell className="text-right" dir="ltr">{fmtQty(l.issued)} {l.uom_code}</TableCell>
                   <TableCell className="text-right" dir="ltr">{fmtQty(l.returned)} {l.uom_code}</TableCell>
                   <TableCell className="text-right font-medium" dir="ltr">{fmtQty(l.out)} {l.uom_code}</TableCell>
@@ -369,6 +372,7 @@ function ReturnDialog({ line, warehouseId, racks, print, onClose, onDone }: Read
     try {
       const out = await packOpsApi.returnTrims({
         warehouse_id: warehouseId, job_order_id: line.job_order_id, jo_requirement_id: line.jo_requirement_id,
+        accessory_item_id: line.jo_requirement_id == null ? line.accessory_item_id : null,
         qty, uom_id: uomId, from_location_id: fromId, pack_id: newPack ? null : pack!.id,
         rack_id: newPack ? rackId : null, reason: reason.trim() || null,
       });

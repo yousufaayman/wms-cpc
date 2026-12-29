@@ -9,6 +9,7 @@ edit or delete here on purpose. Reads:
 - GET /accessory-requirements/job-orders   job orders with lines (issue: pick the JO)
 - GET /accessory-requirements/shortages    per item: open JOs' remaining vs on hand (item 20)
 - GET /accessory-requirements/open-job-orders  open JOs with lines still to issue (dashboard, item 24)
+- GET /accessory-requirements/tracked      items issued with no requirement line (item 42)
 
 Same permission as the Material Requests page (`operations`; Viewer has
 none). The router is off (404) while FEATURE_ACCESSORIES is off (api.py).
@@ -30,6 +31,7 @@ from backend.schemas import (
     AccessoryRequirementJobOrder,
     AccessoryRequirementPage,
     AccessoryShortage,
+    AccessoryTrackedItem,
 )
 
 router = APIRouter()
@@ -72,6 +74,18 @@ def requirement_job_orders(
     current_user: models.User = _REQUIRE_OPERATIONS,
 ):
     return crud.requirement_job_orders(db, search=search, limit=limit)
+
+
+@router.get("/tracked", response_model=List[AccessoryTrackedItem])
+def tracked_items(
+    job_order_id: Optional[int] = Query(None),
+    search: Optional[str] = Query(None, max_length=100),
+    db: Session = Depends(get_db),
+    current_user: models.User = _REQUIRE_OPERATIONS,
+):
+    """Item 42: per job order and item, what was issued with no requirement
+    line yet (until BOM integration), base unit."""
+    return crud.tracked_items(db, job_order_id=job_order_id, search=search)
 
 
 @router.get("/shortages", response_model=List[AccessoryShortage])

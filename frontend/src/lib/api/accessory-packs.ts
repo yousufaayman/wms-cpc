@@ -236,9 +236,10 @@ export const accessoryPackApi = {
 // Quantities are typed in `uom_id` (omit = base unit). Each action is one
 // posting: an admin undoes it with `accessoryPostingApi.reverse`.
 
-/** A JO requirement line with stock still out from this warehouse. */
+/** A JO requirement line, or (item 42) a tracked-only item (`jo_requirement_id`
+    null), with stock still out from this warehouse. */
 export interface ReturnableLine {
-  jo_requirement_id: number;
+  jo_requirement_id: number | null;
   job_order_id: number;
   accessory_item_id: number;
   item_code: string;
@@ -255,7 +256,9 @@ export interface ReturnableLine {
 export interface ReturnIn {
   warehouse_id: number;
   job_order_id: number;
-  jo_requirement_id: number;
+  jo_requirement_id: number | null;
+  /** Item 42: a tracked-only item (no requirement line). */
+  accessory_item_id?: number | null;
   qty: string;
   uom_id?: number | null;
   from_location_id: number;

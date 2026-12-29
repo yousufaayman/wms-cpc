@@ -650,7 +650,8 @@ class AccessoryRequirement(BaseModel):
 
 
 class AccessoryRequirementJobOrder(BaseModel):
-    """A job order that has accessory requirement lines (issue: pick the JO)."""
+    """A job order not archived (issue / return: pick the JO). Item 42:
+    `lines` = 0 means no requirement list yet (tracked only)."""
     job_order_id: int
     job_order_number: str
     client_name: Optional[str] = None
@@ -666,6 +667,23 @@ class AccessoryOpenJobOrder(BaseModel):
     lines: int
     lines_to_issue: int
     lines_over_issued: int
+    items_out: int = 0  # item 42: tracked-only items with stock still out
+
+
+class AccessoryTrackedItem(BaseModel):
+    """Item 42: an item issued to a job order with no requirement line
+    (tracked only), base unit. out = issued - returned."""
+    job_order_id: int
+    job_order_number: str
+    client_name: Optional[str] = None
+    accessory_item_id: int
+    item_code: str
+    item_description: str
+    uom_code: str
+    issued: Decimal
+    returned: Decimal
+    out: Decimal
+    pending: Decimal  # on issues not confirmed yet
 
 
 class AccessoryShortage(BaseModel):
@@ -763,8 +781,9 @@ class AccessoryReturnLocation(BaseModel):
 
 
 class AccessoryReturnableLine(BaseModel):
-    """A JO requirement line with stock still out from this warehouse."""
-    jo_requirement_id: int
+    """A JO requirement line, or (item 42) a tracked-only item
+    (`jo_requirement_id` None), with stock still out from this warehouse."""
+    jo_requirement_id: Optional[int] = None
     job_order_id: int
     accessory_item_id: int
     item_code: str
@@ -781,7 +800,8 @@ class AccessoryReturnableLine(BaseModel):
 class AccessoryReturnIn(BaseModel):
     warehouse_id: int
     job_order_id: int
-    jo_requirement_id: int
+    jo_requirement_id: Optional[int] = None
+    accessory_item_id: Optional[int] = None  # item 42: a tracked-only item (no requirement line)
     qty: Decimal = Field(..., gt=0)
     uom_id: Optional[int] = None
     from_location_id: int  # the internal location / production line it came back from

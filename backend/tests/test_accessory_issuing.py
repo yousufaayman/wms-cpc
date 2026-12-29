@@ -178,7 +178,7 @@ def test_issue_header_rules(client, db, iss):
 
 # ── 3. Scan rules ────────────────────────────────────────────────────────────
 
-def test_scan_rules(client, db, iss):
+def test_scan_rules(client, db, iss, monkeypatch):
     s = iss
     rid = _issue(client, s)
     r = client.post(f"/api/v1/receipts/internal/{rid}/accessory-items", json={"barcode": "12*F", "qty": 1}, headers=s["worker"])
@@ -189,9 +189,12 @@ def test_scan_rules(client, db, iss):
                     json={"pack_id": s["pack"].id, "qty": 2}, headers=s["worker"])
     assert r.status_code == 201, r.text  # the id works too
 
-    # Not on the JO's requirement list
+    # Not on the JO's requirement list: refused only with the strict setting (item 42)
+    from backend.core.config import settings
+    monkeypatch.setattr(settings, "ACCESSORY_REQUIRE_REQUIREMENTS", True)
     r = _scan(client, s, rid, 1, pack=s["other_pack"])
     assert r.status_code == 400 and "not on job order" in r.text
+    monkeypatch.setattr(settings, "ACCESSORY_REQUIRE_REQUIREMENTS", False)
 
     # Pack in another warehouse / empty
     _, (far,) = ledger.receive(db, s["pack"].created_by, s["place"]["acc2"].id, [NewPack(s["item"], 5)])
@@ -339,12 +342,17 @@ def test_permissions(client, auth_headers, db, iss):
 # ── 7. Picker, shortages ─────────────────────────────────────────────────────
 
 def test_job_order_picker(client, db, iss):
+    """Item 42: every job order not archived, with how many requirement lines it has."""
     s = iss
-    _jo(db, None)  # no requirement lines: not offered
+    bare = _jo(db, None)  # no requirement lines: offered too (tracked only)
+    hidden = _jo(db, None, archived=True)  # archived: invisible
     db.commit()
     rows = client.get(f"{REQS}job-orders", params={"search": s["jo"].job_order_number}, headers=s["mgr"]).json()
     assert rows == [{"job_order_id": s["jo"].job_order_id, "job_order_number": s["jo"].job_order_number,
                      "client_name": s["setup"]["client"].client_name, "lines": 1}]
+    rows = client.get(f"{REQS}job-orders", params={"search": bare.job_order_number}, headers=s["mgr"]).json()
+    assert [(r["job_order_id"], r["lines"]) for r in rows] == [(bare.job_order_id, 0)]
+    assert client.get(f"{REQS}job-orders", params={"search": hidden.job_order_number}, headers=s["mgr"]).json() == []
 
 
 def test_shortage_report(client, db, iss):

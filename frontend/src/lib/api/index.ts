@@ -298,6 +298,7 @@ export {
   type RequirementStatus,
   type RequirementEntry,
   type RequirementJobOrder,
+  type TrackedItem,
   type AccessoryShortage,
   type OpenJobOrder,
 } from './accessory-requirements';
