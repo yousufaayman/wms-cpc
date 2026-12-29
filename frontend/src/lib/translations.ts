@@ -514,6 +514,7 @@ export const translations = {
     labelsPerRoll: "Labels per roll",
     labelsPerRollBadge: "Labels × {{count}}",
     noPrinterSelectedHint: "No printer selected — roll labels will not be printed.",
+    rpNoPrinterHint: "No printer selected — pack labels will not be printed.", // item 37: Receive Packs
     printRollLabelFailed: "Roll saved, but printing the label failed.",
 
     // Print Rack Labels dialog
@@ -1717,7 +1718,7 @@ export const translations = {
     administrativeSection: "الإدارة",
 
     // Analytics Page
-    analytics: "إ حصائيات",
+    analytics: "إحصائيات",
     analyticsRollFlowTab: "تدفق اللفائف",
     analyticsAccountsTab: "الحسابات",
     analyticsAccountsDescription: "اختر نطاقاً زمنياً وحساباً (جهة) لعرض اللفائف الواردة منه والصادرة إليه، مجمعة حسب الإيصال أو التاريخ ثم العميل والخامة وكود القماش واللون.",
@@ -1994,6 +1995,7 @@ export const translations = {
     labelsPerRoll: "عدد الملصقات لكل لفة",
     labelsPerRollBadge: "ملصقات × {{count}}",
     noPrinterSelectedHint: "لم يتم اختيار طابعة — لن تتم طباعة ملصقات اللفائف.",
+    rpNoPrinterHint: "لم يتم اختيار طابعة — لن تتم طباعة ملصقات العبوات.", // item 37: Receive Packs
     printRollLabelFailed: "تم حفظ اللفة، لكن فشلت طباعة الملصق.",
 
     // Print Rack Labels dialog
@@ -2111,15 +2113,15 @@ export const translations = {
     searchSupplier: "ابحث عن مورد…",
 
     // Job Order Material Requests
-    jobOrderNumber: "أمر العمل",
+    jobOrderNumber: "أمر التشغيل",
     panelType: "نوع اللوحة",
     consumption: "الاستهلاك",
     quantity: "الكمية",
     measurementScale: "الوحدة",
-    jobOrdersTab: "أوامر العمل",
+    jobOrdersTab: "أوامر التشغيل",
     othersTab: "أخرى",
     othersTabPlaceholder: "هذا القسم سيتوفر قريباً.",
-    searchJobOrder: "ابحث عن أمر عمل أو عميل…",
+    searchJobOrder: "ابحث عن أمر تشغيل أو عميل…",
     priority: "الأولوية",
     statusUnfulfilled: "غير مكتمل",
     paginationShowing: "عرض {{from}}–{{to}} من {{total}}",
@@ -2266,7 +2268,7 @@ export const translations = {
     accReqReadOnly: "الاحتياجات تأتي من نظام التخطيط (POMS) ولا يمكن تعديلها هنا",
     accReqHistory: "سجل الصرف",
     accReqEmpty: "لا توجد احتياجات إكسسوار",
-    accReqSearch: "ابحث برقم أمر الشغل أو الصنف",
+    accReqSearch: "ابحث برقم أمر التشغيل أو الصنف",
     // Item 20: issuing to job orders, shortages
     accIssueAction: "صرف",
     accIssueNew: "صرف جديد لأمر التشغيل {{jo}}",
@@ -2827,13 +2829,13 @@ export const translations = {
     opsTabSplit: "تقسيم عبوة",
     opsTabMerge: "دمج عبوات",
     opsTabReclassify: "إعادة تصنيف",
-    opsPickJobOrder: "اختر أمر الشغل",
+    opsPickJobOrder: "اختر أمر التشغيل",
     opsReturnable: "يمكن إرجاعه",
     opsReturnQty: "الكمية المرتجعة",
     opsIntoPack: "إلى العبوة",
     opsScanSamePack: "امسح عبوة من نفس الصنف",
     opsNewPack: "عبوة جديدة (تُطبع لها بطاقة)",
-    opsNothingToReturn: "لا يوجد شيء مصروف على أمر الشغل هذا",
+    opsNothingToReturn: "لا يوجد شيء مصروف على أمر التشغيل هذا",
     opsReturnDone: "تم إرجاع {{qty}} {{uom}} إلى العبوة {{pack}}",
     opsScanPack: "امسح العبوة",
     opsFree: "المتاح",

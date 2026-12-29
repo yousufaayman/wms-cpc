@@ -643,7 +643,7 @@ const ReceivePacks = () => {
                     </Button>
                   )}
                 </div>
-                {!printer && <p className="text-xs text-muted-foreground">{t("noPrinterSelectedHint")}</p>}
+                {!printer && <p className="text-xs text-muted-foreground">{t("rpNoPrinterHint")}</p>}
               </CardContent>
             </Card>
 
@@ -762,7 +762,7 @@ const ReceivePacks = () => {
                           <TableCell>
                             <div className="flex justify-end gap-1">
                               <Button size="sm" variant="ghost" className="h-7 px-2 text-xs gap-1"
-                                disabled={!printer || undone} title={!printer ? t("noPrinterSelectedHint") : undefined}
+                                disabled={!printer || undone} title={!printer ? t("rpNoPrinterHint") : undefined}
                                 onClick={() => print([p], b.item, b.uomAr)}>
                                 <Printer className="h-3 w-3" /> {t("reprintLabel")}
                               </Button>
