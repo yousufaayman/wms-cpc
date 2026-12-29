@@ -30,7 +30,8 @@ export interface PresetJobOrder {
   job_order_number: string;
 }
 
-/** Job order search + list (only job orders with requirement lines). */
+/** Job order search + list: every job order not archived (item 42; one with
+    no requirement list yet is marked, its items are tracked only). */
 function JobOrderPicker({ value, onChange }: Readonly<{ value: number | null; onChange: (id: number) => void }>) {
   const { t } = useTranslation();
   const [search, setSearch] = useState("");
@@ -55,6 +56,7 @@ function JobOrderPicker({ value, onChange }: Readonly<{ value: number | null; on
           {rows.map((jo) => (
             <SelectItem key={jo.job_order_id} value={String(jo.job_order_id)}>
               {jo.job_order_number}{jo.client_name ? ` · ${jo.client_name}` : ""}
+              {jo.lines === 0 && <span className="text-xs text-muted-foreground"> · {t("joNoReqList")}</span>}
             </SelectItem>
           ))}
         </SelectContent>

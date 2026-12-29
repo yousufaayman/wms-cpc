@@ -7,7 +7,8 @@ pack never below zero, rows on the pack's item, empty / active flips) and an
 admin can reverse it as a whole.
 
 - **Return from production**: unused trims of a job order come back. One
-  `return` row (+) with the JO and its requirement line, so "returned" and
+  `return` row (+) with the JO and its requirement line (item 42: or none,
+  for a tracked-only item: then keyed on JO + item), so "returned" and
   "remaining" in Material Requests move. The quantity can't be more than what
   is still out on that requirement (issued minus returned, in this warehouse).
   The trims go into any pack of the same item in this warehouse, or into a new
@@ -91,8 +92,10 @@ def _rack_or_source(pack: models.AccessoryPack, rack_id: Optional[int], keep_rac
 
 @dataclass
 class ReturnableLine:
-    """One requirement line of a JO with stock still out in this warehouse."""
-    requirement: models.JobOrderAccessoryRequirement
+    """One thing of a JO with stock still out in this warehouse: a requirement
+    line, or (item 42) a tracked-only item (`requirement` None)."""
+    requirement: Optional[models.JobOrderAccessoryRequirement]
+    item: models.AccessoryItem
     issued: Decimal
     returned: Decimal
     # Where its stock was issued to, latest first: [(location, latest issue receipt id)].
@@ -108,92 +111,118 @@ class ReturnableLine:
         return self.issued_to[0][0].id if self.issued_to else None
 
 
-def _out_totals(db: Session, warehouse_id: int, requirement_ids: Optional[Sequence[int]] = None,
-                job_order_id: Optional[int] = None):
+# A line's key: (requirement id, item id). Item 42: a tracked-only item has
+# no requirement line, so its key is (None, item id).
+_Key = Tuple[Optional[int], int]
+
+
+def _out_totals(db: Session, warehouse_id: int, job_order_id: int) -> dict:
+    """Per key: (issued, returned) of this JO from this warehouse."""
     q = (
         select(
-            _Led.jo_requirement_id,
+            _Led.jo_requirement_id, _Led.accessory_item_id,
             func.coalesce(-func.sum(_Led.qty_delta).filter(_Led.entry_type == "issue"), 0),
             func.coalesce(func.sum(_Led.qty_delta).filter(_Led.entry_type == "return"), 0),
         )
         .join(_Pack, _Pack.id == _Led.pack_id)
-        .where(_Pack.warehouse_id == warehouse_id, _Led.jo_requirement_id.is_not(None),
+        .where(_Pack.warehouse_id == warehouse_id, _Led.job_order_id == job_order_id,
                _Led.entry_type.in_(("issue", "return")))
-        .group_by(_Led.jo_requirement_id)
+        .group_by(_Led.jo_requirement_id, _Led.accessory_item_id)
     )
-    if requirement_ids is not None:
-        q = q.where(_Led.jo_requirement_id.in_(list(requirement_ids)))
-    if job_order_id is not None:
-        q = q.where(_Led.job_order_id == job_order_id)
-    return {req_id: (Decimal(issued), Decimal(returned)) for req_id, issued, returned in db.execute(q).all()}
+    return {(req_id, item_id): (Decimal(issued), Decimal(returned))
+            for req_id, item_id, issued, returned in db.execute(q).all()}
 
 
-def _issued_to(db: Session, warehouse_id: int, requirement_ids: Sequence[int]) -> dict:
-    """Per requirement: [(location, its latest issue receipt id)], latest first,
-    from this warehouse's issues that are still standing (not reversed)."""
-    if not requirement_ids:
-        return {}
+def _issued_to(db: Session, warehouse_id: int, job_order_id: int) -> dict:
+    """Per key: [(location, its latest issue receipt id)], latest first, from
+    this warehouse's issues to the JO that are still standing (not reversed)."""
     rows = db.execute(
-        select(_Led.jo_requirement_id, models.InternalReceipt.target_logical_location_id, models.InternalReceipt.id)
+        select(_Led.jo_requirement_id, _Led.accessory_item_id,
+               models.InternalReceipt.target_logical_location_id, models.InternalReceipt.id)
         .join(_Pack, _Pack.id == _Led.pack_id)
         .join(models.AccessoryPosting, models.AccessoryPosting.id == _Led.posting_id)
         .join(models.InternalReceipt, models.InternalReceipt.id == models.AccessoryPosting.internal_receipt_id)
-        .where(_Led.jo_requirement_id.in_(list(requirement_ids)), _Led.entry_type == "issue",
+        .where(_Led.job_order_id == job_order_id, _Led.entry_type == "issue",
                _Led.reversal_of.is_(None), _Led.is_reversed.is_(False), _Pack.warehouse_id == warehouse_id)
         .order_by(_Led.id.desc())
     ).all()
     out: dict = {}
-    for req_id, location_id, receipt_id in rows:
-        places = out.setdefault(req_id, [])
+    for req_id, item_id, location_id, receipt_id in rows:
+        places = out.setdefault((req_id, item_id), [])
         if all(loc.id != location_id for loc, _ in places):
             places.append((db.get(models.LogicalLocation, location_id), receipt_id))
     return out
 
 
-def returnable_lines(db: Session, warehouse_id: int, job_order_id: int) -> List[ReturnableLine]:
-    """The JO's requirement lines with something still out from this warehouse."""
-    ensure_module(db, warehouse_id, MODULE)
-    if db.get(models.JobOrder, job_order_id) is None:
+def _job_order(db: Session, job_order_id: int, lock: bool = False) -> models.JobOrder:
+    """Archived job orders are invisible on the accessory side (item 42)."""
+    q = select(models.JobOrder).where(models.JobOrder.job_order_id == job_order_id)
+    job_order = db.scalars(q.with_for_update() if lock else q).first()
+    if job_order is None or job_order.archived_at is not None:
         raise _bad("Job order not found", status.HTTP_404_NOT_FOUND)
-    totals = _out_totals(db, warehouse_id, job_order_id=job_order_id)
-    ids = [req_id for req_id, (issued, returned) in totals.items() if issued - returned > 0]
-    if not ids:
+    return job_order
+
+
+def returnable_lines(db: Session, warehouse_id: int, job_order_id: int) -> List[ReturnableLine]:
+    """The JO's requirement lines and tracked-only items with something still
+    out from this warehouse (requirement lines first, then by item code)."""
+    ensure_module(db, warehouse_id, MODULE)
+    _job_order(db, job_order_id)
+    totals = {k: v for k, v in _out_totals(db, warehouse_id, job_order_id).items() if v[0] - v[1] > 0}
+    if not totals:
         return []
-    places = _issued_to(db, warehouse_id, ids)
-    reqs = db.scalars(select(_Req).where(_Req.id.in_(ids)).order_by(_Req.id)).unique().all()
-    return [ReturnableLine(r, *totals[r.id], places.get(r.id, [])) for r in reqs]
+    places = _issued_to(db, warehouse_id, job_order_id)
+    reqs = {r.id: r for r in db.scalars(
+        select(_Req).where(_Req.id.in_([k[0] for k in totals if k[0] is not None]))).unique().all()}
+    items = {i.id: i for i in db.scalars(
+        select(models.AccessoryItem).where(models.AccessoryItem.id.in_([k[1] for k in totals]))).unique().all()}
+    lines = [ReturnableLine(reqs.get(req_id) if req_id is not None else None, items[item_id],
+                            *totals[(req_id, item_id)], places.get((req_id, item_id), []))
+             for req_id, item_id in totals]
+    return sorted(lines, key=lambda line: (line.requirement is None, line.item.code,
+                                           line.requirement.id if line.requirement else 0))
 
 
 def _return_source(
-    db: Session, warehouse_id: int, req: models.JobOrderAccessoryRequirement, location_id: int,
+    db: Session, warehouse_id: int, job_order_id: int, key: _Key, item: models.AccessoryItem, location_id: int,
 ) -> Tuple[models.LogicalLocation, int]:
     """The place trims come back from must be one this line's stock was issued
     to. Returns (location, the latest issue receipt to it)."""
     location = db.get(models.LogicalLocation, location_id)
     if location is None:
         raise _bad("Logical location not found", status.HTTP_404_NOT_FOUND)
-    for place, receipt_id in _issued_to(db, warehouse_id, [req.id]).get(req.id, []):
+    for place, receipt_id in _issued_to(db, warehouse_id, job_order_id).get(key, []):
         if place.id == location.id:
             return location, receipt_id
-    raise _bad(f"{req.accessory_item.code} of this job order wasn't issued to {location.name}")
+    raise _bad(f"{item.code} of this job order wasn't issued to {location.name}")
 
 
 def return_trims(db: Session, actor_id: int, data) -> Tuple[models.AccessoryPosting, models.AccessoryPack, bool]:
-    """`data`: warehouse_id, job_order_id, jo_requirement_id, qty, uom_id,
-    from_location_id, pack_id (None = new pack), rack_id (new pack), reason.
-    Returns (posting, pack, created)."""
+    """`data`: warehouse_id, job_order_id, jo_requirement_id (or, tracked only,
+    accessory_item_id), qty, uom_id, from_location_id, pack_id (None = new
+    pack), rack_id (new pack), reason. Returns (posting, pack, created)."""
     ensure_module(db, data.warehouse_id, MODULE)
-    # Locked so two returns at the same moment can't both bring back the last pieces.
-    req = db.scalars(select(_Req).where(_Req.id == data.jo_requirement_id).with_for_update(of=_Req)).unique().first()
-    if req is None:
-        raise _bad("Requirement not found", status.HTTP_404_NOT_FOUND)
-    if req.job_order_id != data.job_order_id:
-        raise _bad("This requirement line is for another job order")
-    location, issue_receipt_id = _return_source(db, data.warehouse_id, req, data.from_location_id)
-    item = req.accessory_item
+    if data.jo_requirement_id is not None:
+        # Locked so two returns at the same moment can't both bring back the last pieces.
+        req = db.scalars(select(_Req).where(_Req.id == data.jo_requirement_id).with_for_update(of=_Req)).unique().first()
+        if req is None:
+            raise _bad("Requirement not found", status.HTTP_404_NOT_FOUND)
+        if req.job_order_id != data.job_order_id:
+            raise _bad("This requirement line is for another job order")
+        _job_order(db, data.job_order_id)
+        item = req.accessory_item
+    else:
+        if data.accessory_item_id is None:
+            raise _bad("Choose the requirement line or the item")
+        _job_order(db, data.job_order_id, lock=True)  # item 42: tracked only, the JO row is the lock
+        req = None
+        item = get_item_or_404(db, data.accessory_item_id)
+    key: _Key = (req.id if req is not None else None, item.id)
+    location, issue_receipt_id = _return_source(db, data.warehouse_id, data.job_order_id, key, item,
+                                                data.from_location_id)
     qty = qty_in_base(db, item, data.qty, data.uom_id)
 
-    issued, returned = _out_totals(db, data.warehouse_id, [req.id]).get(req.id, (Decimal(0), Decimal(0)))
+    issued, returned = _out_totals(db, data.warehouse_id, data.job_order_id).get(key, (Decimal(0), Decimal(0)))
     out = issued - returned
     if qty > out:
         raise _bad(f"Only {_show(max(out, Decimal(0)))} {item.base_uom.code} of {item.code} is out on this "
@@ -214,7 +243,8 @@ def return_trims(db: Session, actor_id: int, data) -> Tuple[models.AccessoryPost
             raise _bad(f"Pack {pack.id} is in another warehouse")
     posting = posting_service.post(
         db, actor_id,
-        [LedgerLine(pack.id, "return", qty, job_order_id=req.job_order_id, jo_requirement_id=req.id)],
+        [LedgerLine(pack.id, "return", qty, job_order_id=data.job_order_id,
+                    jo_requirement_id=req.id if req is not None else None)],
         reason=data.reason, receipt_kind="internal", receipt_id=issue_receipt_id,
     )
     return posting, pack, created

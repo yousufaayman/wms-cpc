@@ -65,7 +65,9 @@ const JobOrderBalancesWidget = ({ warehouseId }: WidgetProps) => {
                   {jo.client_name && <span className="text-muted-foreground"> · {jo.client_name}</span>}
                 </div>
                 <div className="text-xs text-muted-foreground flex items-center gap-2 flex-wrap">
-                  {t("widgetLinesToIssue", { open: jo.lines_to_issue, total: jo.lines })}
+                  {jo.lines > 0 && t("widgetLinesToIssue", { open: jo.lines_to_issue, total: jo.lines })}
+                  {/* item 42: tracked-only items still out on the JO */}
+                  {jo.items_out > 0 && <span>{t("joItemsOut", { n: jo.items_out })}</span>}
                   {jo.lines_over_issued > 0 && (
                     <Badge variant="destructive" className="h-4 px-1.5 text-[10px]">
                       {t("accReqOver")}: {jo.lines_over_issued}

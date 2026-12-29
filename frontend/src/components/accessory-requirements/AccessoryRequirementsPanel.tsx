@@ -13,6 +13,8 @@
  * Item 20: each job order has an Issue button (starts an issue receipt,
  * then the scan page); over-issued lines are shown in red, and their reason
  * shows in the history; a second tab holds the shortage report.
+ * Item 42 (until BOM integration): below the lines, what job orders got with
+ * no requirement line (tracked only): issued / returned / out per item.
  */
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -32,7 +34,7 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useTranslation } from "@/hooks/useTranslation";
 import {
   accessoryRequirementApi,
-  type AccessoryRequirement, type RequirementEntry, type RequirementStatus,
+  type AccessoryRequirement, type RequirementEntry, type RequirementStatus, type TrackedItem,
 } from "@/lib/api";
 import type { TranslationKey } from "@/lib/translations";
 import { toast } from "sonner";
@@ -334,6 +336,11 @@ function RequirementLines({ warehouseId }: Readonly<{ warehouseId: number | null
         </div>
       )}
 
+      {status === "all" && (
+        <TrackedSection query={query} warehouseId={warehouseId} canIssue={canIssue} canReturn={canReturn}
+          onIssue={(jo) => setIssueFor(jo)} />
+      )}
+
       <HistoryDialog req={open} onClose={() => setOpen(null)} />
       <NewIssueDialog warehouseId={warehouseId} jobOrder={issueFor} onClose={() => setIssueFor(null)} />
     </div>
@@ -358,5 +365,91 @@ export default function AccessoryRequirementsPanel({ warehouseId }: Readonly<{ w
         <TabsContent value="shortages"><AccessoryShortages warehouseId={warehouseId} /></TabsContent>
       </Tabs>
     </div>
+  );
+}
+
+// ─── Item 42: issued with no requirement line (tracked only) ─────────────────
+
+function TrackedSection({ query, warehouseId, canIssue, canReturn, onIssue }: Readonly<{
+  query: string; warehouseId: number | null; canIssue: boolean; canReturn: boolean;
+  onIssue: (jo: PresetJobOrder) => void;
+}>) {
+  const { t } = useTranslation();
+  const [rows, setRows] = useState<TrackedItem[] | null>(null);
+
+  useEffect(() => {
+    setRows(null);
+    accessoryRequirementApi.tracked({ search: query })
+      .then(setRows)
+      .catch((e: Error) => { setRows([]); toast.error(e.message); });
+  }, [query]);
+
+  if (!rows || rows.length === 0) return null;
+  const groups: { key: number; number: string; client: string | null; rows: TrackedItem[] }[] = [];
+  for (const r of rows) {
+    const last = groups.at(-1);
+    if (last?.key === r.job_order_id) last.rows.push(r);
+    else groups.push({ key: r.job_order_id, number: r.job_order_number, client: r.client_name, rows: [r] });
+  }
+
+  return (
+    <Card>
+      <CardContent className="p-0 overflow-x-auto">
+        <div className="px-4 pt-4 pb-2">
+          <h3 className="text-base font-semibold">{t("joTrackedTitle")}</h3>
+          <p className="text-xs text-muted-foreground">{t("joTrackedOnly")}</p>
+        </div>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{t("accItemCode")}</TableHead>
+              <TableHead className="text-right">{t("accReqNeeded")}</TableHead>
+              <TableHead className="text-right">{t("accReqIssued")}</TableHead>
+              <TableHead className="text-right">{t("accReqReturned")}</TableHead>
+              <TableHead className="text-right">{t("joOut")}</TableHead>
+              <TableHead className="text-right">{t("joPending")}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {groups.map((g) => [
+              <TableRow key={`tjo-${g.key}`} className="bg-muted/50 hover:bg-muted/50">
+                <TableCell colSpan={6} className="py-2 font-medium">
+                  <div className="flex items-center justify-between gap-2">
+                    <span>{g.number}{g.client && <span className="text-muted-foreground font-normal"> · {g.client}</span>}</span>
+                    <div className="flex gap-2">
+                      {canReturn && warehouseId !== null && g.rows.some((r) => Number(r.out) > 0) && (
+                        <Button size="sm" variant="outline" asChild>
+                          <Link to={`/pack-operations?warehouse=${warehouseId}&tab=return&jo=${g.key}`}>
+                            <Undo2 className="h-4 w-4 mr-1.5 rtl:mr-0 rtl:ml-1.5" />{t("opsReturnButton")}
+                          </Link>
+                        </Button>
+                      )}
+                      {canIssue && warehouseId !== null && (
+                        <Button size="sm" variant="outline" onClick={() => onIssue({ job_order_id: g.key, job_order_number: g.number })}>
+                          <PackageMinus className="h-4 w-4 mr-1.5 rtl:mr-0 rtl:ml-1.5" />{t("accIssueAction")}
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                </TableCell>
+              </TableRow>,
+              ...g.rows.map((r) => (
+                <TableRow key={`t-${r.job_order_id}-${r.accessory_item_id}`}>
+                  <TableCell>
+                    <div className="font-mono text-sm">{r.item_code}</div>
+                    <div className="text-xs text-muted-foreground">{r.item_description}</div>
+                  </TableCell>
+                  <TableCell className="text-right text-muted-foreground">—</TableCell>
+                  <TableCell className="text-right"><Qty value={r.issued} unit={r.uom_code} /></TableCell>
+                  <TableCell className="text-right"><Qty value={r.returned} unit={r.uom_code} /></TableCell>
+                  <TableCell className="text-right"><Qty value={r.out} unit={r.uom_code} /></TableCell>
+                  <TableCell className="text-right">{Number(r.pending) > 0 ? <Qty value={r.pending} unit={r.uom_code} /> : "—"}</TableCell>
+                </TableRow>
+              )),
+            ])}
+          </TableBody>
+        </Table>
+      </CardContent>
+    </Card>
   );
 }

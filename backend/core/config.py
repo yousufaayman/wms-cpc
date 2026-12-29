@@ -32,6 +32,10 @@ class Settings(BaseSettings):
     # as on when accessories are on too (see features_enabled below).
     FEATURE_ACCESSORIES: bool = False
     FEATURE_NEEDLES: bool = False
+    # Item 42: until BOM integration writes accessory requirements, an issue
+    # may take any item to a job order ("tracked only", no requirement line).
+    # True = the strict rule: only items on the JO's requirement list.
+    ACCESSORY_REQUIRE_REQUIREMENTS: bool = False
     
     model_config = SettingsConfigDict(case_sensitive=True, env_file=(".env", "backend/.env"), extra="ignore")
 

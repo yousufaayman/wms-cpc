@@ -64,12 +64,12 @@ def returnable(
 ):
     return [
         {
-            "jo_requirement_id": line.requirement.id,
-            "job_order_id": line.requirement.job_order_id,
-            "accessory_item_id": line.requirement.accessory_item_id,
-            "item_code": line.requirement.accessory_item.code,
-            "item_description": line.requirement.accessory_item.description,
-            "uom_code": line.requirement.accessory_item.base_uom.code,
+            "jo_requirement_id": line.requirement.id if line.requirement is not None else None,
+            "job_order_id": job_order_id,
+            "accessory_item_id": line.item.id,
+            "item_code": line.item.code,
+            "item_description": line.item.description,
+            "uom_code": line.item.base_uom.code,
             "issued": line.issued,
             "returned": line.returned,
             "out": line.out,

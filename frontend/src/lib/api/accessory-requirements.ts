@@ -64,7 +64,8 @@ export type RequirementEntry = PackLedgerEntry & {
   over_issue_reason: string | null;
 };
 
-/** A job order with requirement lines (the issue's JO picker). */
+/** A job order not archived (the JO picker on issues and returns). Item 42:
+    `lines` = 0 = no requirement list yet, tracked only. */
 export interface RequirementJobOrder {
   job_order_id: number;
   job_order_number: string;
@@ -93,6 +94,23 @@ export interface OpenJobOrder {
   lines: number;
   lines_to_issue: number;
   lines_over_issued: number;
+  /** Item 42: tracked-only items with stock still out. */
+  items_out: number;
+}
+
+/** Item 42: an item issued to a JO with no requirement line (tracked only), base unit. */
+export interface TrackedItem {
+  job_order_id: number;
+  job_order_number: string;
+  client_name: string | null;
+  accessory_item_id: number;
+  item_code: string;
+  item_description: string;
+  uom_code: string;
+  issued: string;
+  returned: string;
+  out: string;
+  pending: string;
 }
 
 export const accessoryRequirementApi = {
@@ -104,6 +122,8 @@ export const accessoryRequirementApi = {
   entries: (id: number) => api.request<RequirementEntry[]>(`/accessory-requirements/${id}/entries`),
   jobOrders: (search?: string) =>
     api.request<RequirementJobOrder[]>(`/accessory-requirements/job-orders${toQuery({ search: search || undefined })}`),
+  tracked: (params: { job_order_id?: number; search?: string } = {}) =>
+    api.request<TrackedItem[]>(`/accessory-requirements/tracked${toQuery({ ...params, search: params.search || undefined })}`),
   shortages: (warehouseId: number) =>
     api.request<AccessoryShortage[]>(`/accessory-requirements/shortages${toQuery({ warehouse_id: warehouseId })}`),
 };

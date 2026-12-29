@@ -8,7 +8,11 @@ How an issue works, in plain words:
    much (turned into the item's base unit) and the JO's requirement line for
    the pack's item (found automatically: a JO has one line per item).
    Checks when a line is added:
-   - the item is on the JO's requirement list (POMS wrote a line for it)
+   - the item is on the JO's requirement list (POMS wrote a line for it).
+     Item 42: until BOM integration, an item that isn't is still accepted as
+     **tracked only** (no requirement line, so no remaining and no
+     over-issue reason); `ACCESSORY_REQUIRE_REQUIREMENTS` brings the strict
+     rule back. Archived job orders are invisible here: none can be issued to
    - client-match: a client's item only goes to that client's JOs; generic
      items go anywhere
    - the pack is active, in this warehouse, and has enough **free** quantity.
@@ -32,6 +36,7 @@ from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session
 
 from backend import models
+from backend.core.config import settings
 from backend.core.warehouse_modules import ACCESSORY, ensure_receipt_line_kind
 from backend.domains.accessories.pack_barcode import parse_pack_barcode
 from backend.domains.accessories.receiving import qty_in_base
@@ -70,6 +75,26 @@ def pending_by_pack(db: Session, pack_ids: Iterable[int]) -> Dict[int, Decimal]:
         select(_Line.pack_id, func.sum(_Line.qty)).where(_Line.pack_id.in_(ids), _unposted()).group_by(_Line.pack_id)
     ).all()
     return {pack_id: Decimal(total) for pack_id, total in rows}
+
+
+def pending_tracked(db: Session, job_order_id: Optional[int] = None) -> Dict[tuple, Decimal]:
+    """Item 42, per (job order, item): unconfirmed tracked-only lines (no requirement)."""
+    q = (
+        select(_Line.job_order_id, _Line.accessory_item_id, func.sum(_Line.qty))
+        .where(_Line.job_order_id.is_not(None), _Line.jo_requirement_id.is_(None), _unposted())
+        .group_by(_Line.job_order_id, _Line.accessory_item_id)
+    )
+    if job_order_id is not None:
+        q = q.where(_Line.job_order_id == job_order_id)
+    return {(jo, item): Decimal(total) for jo, item, total in db.execute(q).all()}
+
+
+def get_open_job_order(db: Session, job_order_id: int) -> models.JobOrder:
+    """A job order the accessory side can use: archived ones are invisible (item 42)."""
+    job_order = db.get(models.JobOrder, job_order_id)
+    if job_order is None or job_order.archived_at is not None:
+        raise _bad("Job order not found", status.HTTP_404_NOT_FOUND)
+    return job_order
 
 
 def pending_by_requirement(db: Session, requirement_ids: Iterable[int]) -> Dict[int, Decimal]:
@@ -148,8 +173,7 @@ def check_issue_header(
         return
     if job_order_id is None:
         raise _bad("An accessory issue needs a job order")
-    if db.get(models.JobOrder, job_order_id) is None:
-        raise _bad("Job order not found", status.HTTP_404_NOT_FOUND)
+    get_open_job_order(db, job_order_id)
     if target_location_id is not None:
         location = db.get(models.LogicalLocation, target_location_id)
         if location is None:
@@ -201,13 +225,13 @@ def add_line(
         raise _bad(f"Pack {pack.id} is empty")
 
     item = pack.item
-    job_order = receipt.job_order
+    job_order = get_open_job_order(db, receipt.job_order_id)
     if not _client_ok(item, job_order):
         raise _bad(f"{item.code} belongs to another client and can't go to job order {job_order.job_order_number}")
     requirement = db.scalar(
         select(_Req).where(_Req.job_order_id == job_order.job_order_id, _Req.accessory_item_id == item.id)
     )
-    if requirement is None:
+    if requirement is None and settings.ACCESSORY_REQUIRE_REQUIREMENTS:
         raise _bad(f"{item.code} is not on job order {job_order.job_order_number}'s requirement list")
 
     qty = qty_in_base(db, item, data.qty, data.uom_id)
@@ -216,10 +240,13 @@ def add_line(
     if qty > free:
         raise _bad(f"Pack {pack.id} has only {_show(max(free, Decimal(0)))} {uom} free")
 
-    remaining = (requirement.qty_needed - _used(db, requirement.id)
-                 - pending_by_requirement(db, [requirement.id]).get(requirement.id, Decimal(0)))
     reason = (data.over_issue_reason or "").strip() or None
-    if qty > remaining:
+    remaining = None if requirement is None else (
+        requirement.qty_needed - _used(db, requirement.id)
+        - pending_by_requirement(db, [requirement.id]).get(requirement.id, Decimal(0)))
+    if remaining is None:
+        reason = None  # item 42, tracked only: nothing needed, so nothing over
+    elif qty > remaining:
         if reason is None:
             over = qty - max(remaining, Decimal(0))
             raise _bad(f"This is {_show(over)} {uom} more than remaining: an over-issue needs a reason")
@@ -232,7 +259,7 @@ def add_line(
         accessory_item_id=item.id,
         qty=qty,
         job_order_id=job_order.job_order_id,
-        jo_requirement_id=requirement.id,
+        jo_requirement_id=requirement.id if requirement is not None else None,
         over_issue_reason=reason,
         created_by=actor_id,
     )
@@ -271,7 +298,7 @@ def confirm(db: Session, receipt: models.InternalReceipt, actor_id: int) -> Opti
         raise _bad("Scan at least one pack before confirming")
     if receipt.job_order_id is None:
         raise _bad("This issue has no job order")
-    job_order = receipt.job_order
+    job_order = get_open_job_order(db, receipt.job_order_id)
 
     left: Dict[int, Decimal] = {}
     for line in lines:
@@ -279,6 +306,8 @@ def confirm(db: Session, receipt: models.InternalReceipt, actor_id: int) -> Opti
             continue
         if not _client_ok(line.pack.item, job_order):
             raise _bad(f"{line.item_code} belongs to another client and can't go to job order {job_order.job_order_number}")
+        if line.jo_requirement_id is None:
+            continue  # item 42, tracked only: no remaining to go past
         req = db.get(_Req, line.jo_requirement_id)
         if line.jo_requirement_id not in left:
             left[line.jo_requirement_id] = req.qty_needed - _used(db, req.id)

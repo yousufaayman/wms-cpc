@@ -16,6 +16,10 @@
  * The server checks everything again (free quantity across all open issues,
  * client-match, the requirement list), so its message wins over ours.
  *
+ * Item 42 (until BOM integration): an item that isn't on the JO's list is
+ * still accepted as **tracked only**: no remaining, no over-issue reason. A
+ * second card lists what this JO got that way (issued, returned, out).
+ *
  * `IssueLinesTable` is also used by the receipt page.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -36,7 +40,8 @@ import { useTranslation } from "@/hooks/useTranslation";
 import {
   accessoryItemApi, accessoryPackApi, accessoryReceiptItemApi, accessoryRequirementApi, internalReceiptApi,
   logicalLocationApi,
-  type AccessoryItemUnit, type AccessoryPack, type AccessoryReceiptItem, type AccessoryRequirement, type InternalReceipt, type StockLevel,
+  type AccessoryItemUnit, type AccessoryPack, type AccessoryReceiptItem, type AccessoryRequirement, type InternalReceipt,
+  type StockLevel, type TrackedItem,
 } from "@/lib/api";
 
 const PACK_RE = /^([1-9]\d*)(\*ACC)?$/i;
@@ -136,6 +141,9 @@ function RequirementsCard({ reqs, onThis }: Readonly<{ reqs: AccessoryRequiremen
             </TableRow>
           </TableHeader>
           <TableBody>
+            {reqs.length === 0 && (
+              <TableRow><TableCell colSpan={5} className="py-6 text-center text-muted-foreground">{t("joNoReqList")}</TableCell></TableRow>
+            )}
             {reqs.map((r) => {
               const here = onThis.get(r.id) ?? 0;
               const left = Number(r.remaining) - here;
@@ -165,9 +173,68 @@ function RequirementsCard({ reqs, onThis }: Readonly<{ reqs: AccessoryRequiremen
   );
 }
 
+// ─── Tracked-only items (item 42) ────────────────────────────────────────────
+
+/** What this JO got with no requirement line: issued, returned, out, and on this issue. */
+function TrackedCard({ rows, onThis, lines }: Readonly<{
+  rows: TrackedItem[]; onThis: Map<number, number>; lines: AccessoryReceiptItem[];
+}>) {
+  const { t } = useTranslation();
+  // Items only on this issue so far have no tracked row yet: add them.
+  const byItem = new Map(rows.map((r) => [r.accessory_item_id, r]));
+  const extra = lines.filter((l) => !l.posted && l.jo_requirement_id == null && !byItem.has(l.accessory_item_id));
+  const shown = [
+    ...rows.map((r) => ({ id: r.accessory_item_id, code: r.item_code, description: r.item_description, uom: r.uom_code,
+      issued: Number(r.issued), returned: Number(r.returned) })),
+    ...[...new Map(extra.map((l) => [l.accessory_item_id, l])).values()].map((l) => ({
+      id: l.accessory_item_id, code: l.item_code, description: l.item_description, uom: l.uom_code, issued: 0, returned: 0,
+    })),
+  ];
+  if (shown.length === 0) return null;
+  return (
+    <Card>
+      <CardHeader className="pb-2">
+        <CardTitle className="text-base">{t("joTrackedTitle")}</CardTitle>
+        <p className="text-xs text-muted-foreground">{t("joTrackedOnly")}</p>
+      </CardHeader>
+      <CardContent className="p-0 overflow-x-auto">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{t("accItemCode")}</TableHead>
+              <TableHead className="text-right">{t("accReqIssued")}</TableHead>
+              <TableHead className="text-right">{t("accReqReturned")}</TableHead>
+              <TableHead className="text-right">{t("joOut")}</TableHead>
+              <TableHead className="text-right">{t("accIssueOnThis")}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {shown.map((r) => {
+              const here = onThis.get(r.id) ?? 0;
+              return (
+                <TableRow key={r.id}>
+                  <TableCell>
+                    <div className="font-mono text-sm">{r.code}</div>
+                    <div className="text-xs text-muted-foreground">{r.description}</div>
+                  </TableCell>
+                  <TableCell className="text-right" dir="ltr">{fmtQty(r.issued)} <span className="text-xs text-muted-foreground">{r.uom}</span></TableCell>
+                  <TableCell className="text-right" dir="ltr">{fmtQty(r.returned)}</TableCell>
+                  <TableCell className="text-right" dir="ltr">{fmtQty(r.issued - r.returned)}</TableCell>
+                  <TableCell className="text-right font-medium" dir="ltr">{here ? fmtQty(here) : "—"}</TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </CardContent>
+    </Card>
+  );
+}
+
 // ─── Quantity dialog ─────────────────────────────────────────────────────────
 
-interface Pending { pack: AccessoryPack; req: AccessoryRequirement; free: number; left: number }
+/** `req` / `left` null = tracked only (item 42): no requirement line, nothing "remaining". */
+interface Pending { pack: AccessoryPack; req: AccessoryRequirement | null; free: number; left: number | null }
 
 function QtyDialog({ pending, onClose, onSave }: Readonly<{
   pending: Pending | null;
@@ -186,7 +253,7 @@ function QtyDialog({ pending, onClose, onSave }: Readonly<{
   useEffect(() => {
     if (!pending) return;
     // Default: the smaller of what's still needed and what the pack has
-    const suggested = Math.max(0, Math.min(pending.left, pending.free));
+    const suggested = Math.max(0, pending.left == null ? pending.free : Math.min(pending.left, pending.free));
     setQty(suggested > 0 ? String(suggested) : "");
     setReason("");
     setUnits([]);
@@ -203,7 +270,7 @@ function QtyDialog({ pending, onClose, onSave }: Readonly<{
   if (!pending) return null;
   const unit = units.find((u) => u.uom_id === uomId);
   const base = Number(qty) * Number(unit?.factor ?? 1);
-  const over = base > pending.left ? base - Math.max(pending.left, 0) : 0;
+  const over = pending.left != null && base > pending.left ? base - Math.max(pending.left, 0) : 0;
   const canSave = base > 0 && (over === 0 || reason.trim() !== "") && !saving;
   // Item 39: lines not confirmed yet are already out of "free", so this issue comes off it.
   const leftAfter = level ? Number(level.free) - base : null;
@@ -230,10 +297,17 @@ function QtyDialog({ pending, onClose, onSave }: Readonly<{
             <ValueChips values={pending.pack.value_lines} />
             <div className="grid grid-cols-2 gap-2 mt-2 text-sm">
               <div><span className="text-muted-foreground">{t("accIssueFree")}: </span><span dir="ltr">{fmtQty(pending.free)} {pending.pack.uom_code}</span></div>
-              <div><span className="text-muted-foreground">{t("accReqRemaining")}: </span>
-                <span dir="ltr" className={pending.left < 0 ? "text-red-700" : undefined}>{fmtQty(pending.left)} {pending.pack.uom_code}</span>
-              </div>
+              {pending.left != null ? (
+                <div><span className="text-muted-foreground">{t("accReqRemaining")}: </span>
+                  <span dir="ltr" className={pending.left < 0 ? "text-red-700" : undefined}>{fmtQty(pending.left)} {pending.pack.uom_code}</span>
+                </div>
+              ) : <div className="text-muted-foreground">{t("accReqRemaining")}: —</div>}
             </div>
+            {pending.req == null && (
+              <p className="mt-2 flex items-start gap-1.5 text-xs text-muted-foreground">
+                <Info className="h-3.5 w-3.5 mt-0.5 shrink-0" />{t("joTrackedOnly")}
+              </p>
+            )}
           </div>
           <QtyInUnit label={t("quantity")} units={units} qty={qty} setQty={setQty} uomId={uomId} setUomId={setUomId}
             inputRef={qtyRef} onEnter={save} />
@@ -281,6 +355,7 @@ export default function AccessoryIssueScan({ receiptId, warehouseId }: Readonly<
   const [receipt, setReceipt] = useState<InternalReceipt | null>(null);
   const [target, setTarget] = useState("");
   const [reqs, setReqs] = useState<AccessoryRequirement[]>([]);
+  const [tracked, setTracked] = useState<TrackedItem[]>([]); // item 42
   const [lines, setLines] = useState<AccessoryReceiptItem[]>([]);
   const [scan, setScan] = useState("");
   const [looking, setLooking] = useState(false);
@@ -296,8 +371,12 @@ export default function AccessoryIssueScan({ receiptId, warehouseId }: Readonly<
     setReceipt(r);
     setLines(ls);
     if (r.job_order_id) {
-      const page = await accessoryRequirementApi.list({ job_order_id: r.job_order_id, limit: 500 });
+      const [page, trackedRows] = await Promise.all([
+        accessoryRequirementApi.list({ job_order_id: r.job_order_id, limit: 500 }),
+        accessoryRequirementApi.tracked({ job_order_id: r.job_order_id }),
+      ]);
       setReqs(page.items);
+      setTracked(trackedRows);
     }
   }, [receiptId]);
 
@@ -316,12 +395,14 @@ export default function AccessoryIssueScan({ receiptId, warehouseId }: Readonly<
   const onThis = useMemo(() => {
     const byReq = new Map<number, number>();
     const byPack = new Map<number, number>();
+    const trackedByItem = new Map<number, number>(); // item 42: lines with no requirement
     for (const l of lines) {
       if (l.posted) continue;
       if (l.jo_requirement_id) byReq.set(l.jo_requirement_id, (byReq.get(l.jo_requirement_id) ?? 0) + Number(l.qty));
+      else trackedByItem.set(l.accessory_item_id, (trackedByItem.get(l.accessory_item_id) ?? 0) + Number(l.qty));
       byPack.set(l.pack_id, (byPack.get(l.pack_id) ?? 0) + Number(l.qty));
     }
-    return { byReq, byPack };
+    return { byReq, byPack, trackedByItem };
   }, [lines]);
 
   const editable = receipt?.status === "issued" && !receipt.closed;
@@ -333,13 +414,13 @@ export default function AccessoryIssueScan({ receiptId, warehouseId }: Readonly<
     setLooking(true);
     try {
       const pack = await accessoryPackApi.get(packId);
-      const req = reqs.find((r) => r.accessory_item_id === pack.accessory_item_id);
-      if (!req) { toast.error(t("accIssueNotOnList", { item: pack.item_code })); return; }
-      if (req.other_client) { toast.error(t("accIssueWrongClient", { item: pack.item_code })); return; }
+      // Item 42: not on the list = tracked only (the server checks the client match)
+      const req = reqs.find((r) => r.accessory_item_id === pack.accessory_item_id) ?? null;
+      if (req?.other_client) { toast.error(t("accIssueWrongClient", { item: pack.item_code })); return; }
       const free = Number(pack.quantity) - (onThis.byPack.get(pack.id) ?? 0);
       if (free <= 0) { toast.error(t("accIssuePackShort", { pack: pack.id, qty: fmtQty(Math.max(free, 0)), unit: pack.uom_code })); return; }
       // Remaining after what other open issues hold back for this line too
-      const left = Number(req.remaining) - Number(req.pending);
+      const left = req ? Number(req.remaining) - Number(req.pending) : null;
       setPending({ pack, req, free, left });
     } catch (e) {
       toast.error((e as Error).message);
@@ -399,7 +480,10 @@ export default function AccessoryIssueScan({ receiptId, warehouseId }: Readonly<
       <p className="text-sm text-muted-foreground flex items-center gap-1.5"><Info className="h-4 w-4" />{t("accIssueNotPosted")}</p>
 
       <div className="grid gap-4 lg:grid-cols-5">
-        <div className="lg:col-span-3"><RequirementsCard reqs={reqs} onThis={onThis.byReq} /></div>
+        <div className="lg:col-span-3 space-y-4">
+          <RequirementsCard reqs={reqs} onThis={onThis.byReq} />
+          <TrackedCard rows={tracked} onThis={onThis.trackedByItem} lines={lines} />
+        </div>
         <div className="lg:col-span-2 space-y-4">
           {editable && (
             <Card>

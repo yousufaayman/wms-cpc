@@ -20,6 +20,12 @@ Item 20 adds:
 - `shortages`: per item, what open job orders still need vs on hand
 
 Item 24 adds `open_job_orders` (dashboard Job Order Balances widget).
+
+Item 42 (until BOM integration): any job order can be issued to, and items
+with no requirement line are **tracked only**: `tracked_items` gives their
+issued / returned / out per job order and item, from ledger rows with a JO
+and no requirement line. Archived job orders are invisible on the accessory
+side: none of the lists here show them.
 """
 from decimal import Decimal
 from typing import List, Optional, Tuple
@@ -81,6 +87,7 @@ def list_requirements(
         .join(models.JobOrder, models.JobOrder.job_order_id == _Req.job_order_id)
         .join(models.AccessoryItem, models.AccessoryItem.id == _Req.accessory_item_id)
         .outerjoin(totals, totals.c.req_id == _Req.id)
+        .where(models.JobOrder.archived_at.is_(None))
     )
     if job_order_id is not None:
         query = query.where(_Req.job_order_id == job_order_id)
@@ -140,19 +147,80 @@ def requirement_entries(db: Session, requirement_id: int) -> List[models.Accesso
 
 
 def requirement_job_orders(db: Session, search: Optional[str] = None, limit: int = 50) -> List[dict]:
-    """Job orders that have requirement lines, newest first (the issue page's
-    JO picker: only those can be issued to)."""
+    """Job orders not archived, newest first, with how many requirement lines
+    each has (the JO picker on issues and returns). Item 42: every one, not
+    only those with lines; `lines` = 0 means tracked only."""
     query = (
         select(models.JobOrder.job_order_id, models.JobOrder.job_order_number, models.Client.client_name,
                func.count(_Req.id).label("lines"))
-        .join(_Req, _Req.job_order_id == models.JobOrder.job_order_id)
+        .outerjoin(_Req, _Req.job_order_id == models.JobOrder.job_order_id)
         .outerjoin(models.Client, models.Client.client_id == models.JobOrder.client_id)
+        .where(models.JobOrder.archived_at.is_(None))
         .group_by(models.JobOrder.job_order_id, models.JobOrder.job_order_number, models.Client.client_name)
     )
     if search and search.strip():
         query = query.where(models.JobOrder.job_order_number.ilike(f"%{search.strip()}%"))
     rows = db.execute(query.order_by(models.JobOrder.job_order_id.desc()).limit(limit)).all()
     return [dict(row._mapping) for row in rows]
+
+
+def _tracked_totals(db: Session, job_order_id: Optional[int] = None) -> dict:
+    """Item 42, per (job order, item): issued / returned on ledger rows with a
+    JO and no requirement line (tracked only). Archived JOs left out."""
+    q = (
+        select(
+            _Led.job_order_id, _Led.accessory_item_id,
+            func.coalesce(-func.sum(_Led.qty_delta).filter(_Led.entry_type == "issue"), 0),
+            func.coalesce(func.sum(_Led.qty_delta).filter(_Led.entry_type == "return"), 0),
+        )
+        .join(models.JobOrder, models.JobOrder.job_order_id == _Led.job_order_id)
+        .where(_Led.jo_requirement_id.is_(None), _Led.entry_type.in_(("issue", "return")),
+               models.JobOrder.archived_at.is_(None))
+        .group_by(_Led.job_order_id, _Led.accessory_item_id)
+    )
+    if job_order_id is not None:
+        q = q.where(_Led.job_order_id == job_order_id)
+    return {(jo, item): (Decimal(i), Decimal(r)) for jo, item, i, r in db.execute(q).all()}
+
+
+def tracked_items(
+    db: Session, *, job_order_id: Optional[int] = None, search: Optional[str] = None,
+) -> List[dict]:
+    """Item 42: per job order and item, what was issued with no requirement
+    line (tracked only): issued, returned, out = issued - returned, pending =
+    on issues not confirmed yet. Newest job order first, then item code.
+    `search` matches the JO number or the item's code / description."""
+    from ..domains.accessories.issuing import pending_tracked  # issuing imports crud modules
+
+    totals = _tracked_totals(db, job_order_id)
+    pending = pending_tracked(db, job_order_id)
+    keys = set(totals) | set(pending)
+    if not keys:
+        return []
+    jos = {j.job_order_id: j for j in db.scalars(
+        select(models.JobOrder).where(models.JobOrder.job_order_id.in_({jo for jo, _ in keys}),
+                                      models.JobOrder.archived_at.is_(None)))}
+    items = {i.id: i for i in db.scalars(
+        select(models.AccessoryItem).where(models.AccessoryItem.id.in_({item for _, item in keys})))}
+    needle = (search or "").strip().lower()
+    rows = []
+    for jo_id, item_id in keys:
+        jo, item = jos.get(jo_id), items.get(item_id)
+        if jo is None or item is None:
+            continue
+        if needle and needle not in jo.job_order_number.lower() and needle not in item.code.lower() \
+                and needle not in item.description.lower():
+            continue
+        issued, returned = totals.get((jo_id, item_id), (Decimal(0), Decimal(0)))
+        rows.append({
+            "job_order_id": jo_id, "job_order_number": jo.job_order_number,
+            "client_name": jo.client.client_name if jo.client else None,
+            "accessory_item_id": item_id, "item_code": item.code, "item_description": item.description,
+            "uom_code": item.base_uom.code, "issued": issued, "returned": returned,
+            "out": issued - returned, "pending": pending.get((jo_id, item_id), Decimal(0)),
+        })
+    rows.sort(key=lambda r: (-r["job_order_id"], r["item_code"]))
+    return rows
 
 
 def open_job_orders(db: Session, limit: int = 10) -> List[dict]:
@@ -178,10 +246,23 @@ def open_job_orders(db: Session, limit: int = 10) -> List[dict]:
         .group_by(models.JobOrder.job_order_id, models.JobOrder.job_order_number, models.JobOrder.priority,
                   models.Client.client_name)
         .having(to_issue > 0)
-        .order_by(models.JobOrder.priority.asc().nulls_last(), models.JobOrder.job_order_id.desc())
-        .limit(limit)
     ).all()
-    return [dict(row._mapping) for row in rows]
+    result = {row.job_order_id: {**row._mapping, "items_out": 0} for row in rows}
+    # Item 42: also the job orders with tracked-only stock still out on them.
+    out_per_jo: dict = {}
+    for (jo_id, _item), (issued, returned) in _tracked_totals(db).items():
+        if issued - returned > 0:
+            out_per_jo[jo_id] = out_per_jo.get(jo_id, 0) + 1
+    if out_per_jo:
+        for jo in db.scalars(select(models.JobOrder).where(models.JobOrder.job_order_id.in_(out_per_jo))):
+            row = result.setdefault(jo.job_order_id, {
+                "job_order_id": jo.job_order_id, "job_order_number": jo.job_order_number, "priority": jo.priority,
+                "client_name": jo.client.client_name if jo.client else None,
+                "lines": 0, "lines_to_issue": 0, "lines_over_issued": 0, "items_out": 0,
+            })
+            row["items_out"] = out_per_jo[jo.job_order_id]
+    ordered = sorted(result.values(), key=lambda r: (r["priority"] is None, r["priority"] or 0, -r["job_order_id"]))
+    return ordered[:limit]
 
 
 def shortages(db: Session, warehouse_id: int) -> List[dict]:
