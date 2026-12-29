@@ -20,7 +20,7 @@ from backend.tests.test_accessory_items import _category, _client, _supplier, _u
 
 BASE = "/api/v1/accessory-items/import"
 HEADERS = ["Category *", "Client", "Base unit", "Description *", "Color", "Size",
-           "Reference owner", "Reference code *", "Reference description"]
+           "Reference owner", "Reference code *", "Reference description", "Minimum stock"]
 
 
 @pytest.fixture(autouse=True)
@@ -112,7 +112,7 @@ def test_preview_errors_block_and_warnings_allow(client, auth_headers, s, db):
         "refs": [{"supplier_id": s["supplier"].id, "ref_code": "TAKEN-1"}],
     }).json()
     content = _sheet(
-        [None] * 9 + ["x"],  # 2: only a cell past the last column -> blank, skipped
+        [None] * 10 + ["x"],  # 2: only a cell past the last column -> blank, skipped
         ["NOPE", None, None, "A", None, None, "Supplier · Import Supplier Q1", "R1", None],  # 3 unknown category
         ["QOC", None, None, "A", None, None, "Supplier · Import Supplier Q1", "R2", None],  # 4 switched off
         ["QEL", "Import Client Q3", None, "A", None, None, None, "R3", None],  # 5 client without code

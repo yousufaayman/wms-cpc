@@ -90,6 +90,9 @@ export default function AccessoryInventory() {
   const [linkParams] = useSearchParams();
   const [rackFilter, setRackFilter] = useState<string>(() => (linkParams.get("rack") === UNRACKED ? UNRACKED : ALL));
   const [showEmpty, setShowEmpty] = useState(false);
+  // Item 39: ?below=1 from the Stock levels widget; By item only.
+  const [belowMin, setBelowMin] = useState(() => linkParams.get("below") === "1");
+  const [redItems, setRedItems] = useState<Set<number>>(new Set()); // item ids and template ids under their minimum
   const [itemFilter, setItemFilter] = useState<{ id: number; code: string } | null>(null); // from a By item click
 
   const [tab, setTab] = useState<Tab>(() => {
@@ -130,7 +133,22 @@ export default function AccessoryInventory() {
   }, [itemQueryText]);
 
   // Back to page 1 whenever the question changes.
-  useEffect(() => setPage(1), [itemQuery, rackFilter, showEmpty, itemFilter, tab]);
+  useEffect(() => setPage(1), [itemQuery, rackFilter, showEmpty, belowMin, itemFilter, tab]);
+
+  // Item 39: which rows get the red "Below minimum" badge (a template when any variant is).
+  useEffect(() => {
+    if (warehouseId === null) return;
+    accessoryPackApi.stockLevels(warehouseId)
+      .then((levels) => {
+        const red = new Set<number>();
+        for (const l of levels.filter((x) => x.status === "red")) {
+          red.add(l.accessory_item_id);
+          if (l.template_id != null) red.add(l.template_id);
+        }
+        setRedItems(red);
+      })
+      .catch(() => setRedItems(new Set()));
+  }, [warehouseId]);
 
   useEffect(() => {
     clientApi.getAll()
@@ -184,7 +202,9 @@ export default function AccessoryInventory() {
           ...filters, ...paging, accessory_item_id: itemFilter?.id, status: showEmpty ? undefined : "active",
         } satisfies PackQuery)
       : accessoryPackApi.stock({
-          ...filters, ...paging, group_by: tab, include_empty: showEmpty, group_variants: tab === "item",
+          ...filters, ...paging, group_by: tab, group_variants: tab === "item",
+          // An item under its minimum may have only empty packs left: show those too.
+          ...(tab === "item" && belowMin ? { below_min: true, include_empty: true } : { include_empty: showEmpty }),
         });
     setOpenTemplates({});
     request
@@ -197,7 +217,7 @@ export default function AccessoryInventory() {
       .catch(() => { if (!cancelled) setFailed(true); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [warehouseId, filters, tab, page, showEmpty, itemFilter]);
+  }, [warehouseId, filters, tab, page, showEmpty, belowMin, itemFilter]);
 
   const categoryName = (c: AccessoryCategory) => `${c.code} · ${language === "ar" ? c.name_ar : c.name_en}`;
 
@@ -228,7 +248,8 @@ export default function AccessoryInventory() {
       setOpenTemplates(({ [id]: _closed, ...rest }) => rest);
       return;
     }
-    accessoryPackApi.stock({ ...filters, group_by: "item", template_id: id, include_empty: showEmpty, limit: 500 })
+    accessoryPackApi.stock({ ...filters, group_by: "item", template_id: id, limit: 500,
+      ...(belowMin ? { below_min: true, include_empty: true } : { include_empty: showEmpty }) })
       .then((res) => setOpenTemplates((prev) => ({ ...prev, [id]: res.items })))
       .catch(() => undefined);
   };
@@ -241,6 +262,9 @@ export default function AccessoryInventory() {
       <TableCell>
         <div className="flex flex-wrap items-center gap-2">
           <span>{row.name}</span>
+          {row.key !== null && redItems.has(row.key) && (
+            <Badge variant="destructive">{t("msBelowMin")}</Badge>
+          )}
           {row.variant_count > 0 && <>
             <Badge variant="secondary">{t("accTemplate")}</Badge>
             <Button
@@ -385,6 +409,12 @@ export default function AccessoryInventory() {
                     <Switch id="acc-inv-empty" checked={showEmpty} onCheckedChange={setShowEmpty} />
                     <Label htmlFor="acc-inv-empty">{t("accInvShowEmpty")}</Label>
                   </div>
+                  {tab === "item" && (
+                    <div className="flex items-center gap-2">
+                      <Switch id="acc-inv-below" checked={belowMin} onCheckedChange={setBelowMin} />
+                      <Label htmlFor="acc-inv-below">{t("msBelowMin")}</Label>
+                    </div>
+                  )}
                 </ItemFilterBar>
 
                 <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>

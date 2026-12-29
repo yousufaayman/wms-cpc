@@ -33,6 +33,7 @@ Rules checked here, raised as HTTP errors:
   whole-number one (PCS). Tools count as stock for the rules above.
 """
 from datetime import datetime, timezone
+from decimal import Decimal
 from typing import List, Optional, Tuple
 
 from fastapi import HTTPException, status
@@ -300,6 +301,17 @@ def _active_uom(db: Session, uom_id: int) -> Uom:
     return uom
 
 
+def _check_min_stock(item_is_template: bool, uom, value) -> None:
+    """Item 39: a minimum is in the base unit, whole when the unit is, and
+    never on a template (it holds no stock; set it on each variant)."""
+    if value is None:
+        return
+    if item_is_template:
+        raise _bad("A template holds no stock: set the minimum on each variant")
+    if not uom.allows_decimals and Decimal(value) != Decimal(value).to_integral_value():
+        raise _bad(f"Minimum stock must be a whole number of {uom.code}")
+
+
 def create_item(db: Session, payload: AccessoryItemCreate, user_id: int) -> AccessoryItem:
     item = build_item(db, payload, user_id)
     db.commit()
@@ -318,6 +330,7 @@ def build_item(db: Session, payload: AccessoryItemCreate, user_id: int) -> Acces
         raise _bad(f"Category {category.code} is switched off")
     base_uom = _active_uom(db, payload.base_uom_id)
     ensure_whole_unit_for_tools(category, base_uom)
+    _check_min_stock(False, base_uom, payload.min_stock)
     # Item 32: blank = the category's default, which never applies to KG
     # items or tools (asking for it explicitly there is refused).
     count_by_weight = payload.count_by_weight
@@ -382,6 +395,10 @@ def update_item(db: Session, item_id: int, payload: AccessoryItemUpdate) -> Acce
     if changes.get("active") and item.merged_into_id is not None:
         raise _bad(f"{item.code} was merged into {item.merged_into_code}: it stays switched off")
     _weight_changes(db, item, changes)
+    if changes.get("min_stock") is not None or (changes.get("base_uom_id") and item.min_stock is not None):
+        uom = _active_uom(db, changes.get("base_uom_id") or item.base_uom_id)
+        _check_min_stock(item.parent_template_id is None and item.is_template, uom,
+                         changes.get("min_stock", item.min_stock))
 
     new_values = changes.pop("variable_values", None)
     if item.parent_template is not None:
@@ -600,6 +617,8 @@ def add_field(db: Session, item_id: int, payload: AccessoryItemFieldCreate) -> A
         raise _bad("Can't add lines: this item has stock. Create a new item for the variable version")
     if payload.required and _has_variants(db, item.id):
         raise _bad("Required lines can't be added once variants exist")
+    if item.min_stock is not None:
+        raise _bad("Remove the minimum stock first: a template holds no stock (set it on each variant)")
     row = AccessoryItemField(
         **payload.model_dump(),
         accessory_item_id=item.id,
@@ -745,6 +764,8 @@ def create_variant(db: Session, template_id: int, payload: AccessoryVariantCreat
     template = _template_or_400(db, template_id)
     if not template.active:
         raise _bad(f"The template {template.code} is switched off")
+    if template.min_stock is not None:
+        raise _bad("Remove the minimum stock first: a template holds no stock (set it on each variant)")
     color, size = _inherited(template, "color", payload.color), _inherited(template, "size", payload.size)
     values, key = _clean(template, payload.values, color, size)
     existing = _find_variant(db, template.id, key)

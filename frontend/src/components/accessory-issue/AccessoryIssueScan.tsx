@@ -36,7 +36,7 @@ import { useTranslation } from "@/hooks/useTranslation";
 import {
   accessoryItemApi, accessoryPackApi, accessoryReceiptItemApi, accessoryRequirementApi, internalReceiptApi,
   logicalLocationApi,
-  type AccessoryItemUnit, type AccessoryPack, type AccessoryReceiptItem, type AccessoryRequirement, type InternalReceipt,
+  type AccessoryItemUnit, type AccessoryPack, type AccessoryReceiptItem, type AccessoryRequirement, type InternalReceipt, type StockLevel,
 } from "@/lib/api";
 
 const PACK_RE = /^([1-9]\d*)(\*ACC)?$/i;
@@ -180,6 +180,7 @@ function QtyDialog({ pending, onClose, onSave }: Readonly<{
   const [uomId, setUomId] = useState<number | null>(null);
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
+  const [level, setLevel] = useState<StockLevel | null>(null); // item 39: null = no minimum
   const qtyRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -190,6 +191,9 @@ function QtyDialog({ pending, onClose, onSave }: Readonly<{
     setReason("");
     setUnits([]);
     setUomId(null);
+    setLevel(null);
+    accessoryPackApi.stockLevel(pending.pack.accessory_item_id, pending.pack.warehouse_id)
+      .then(setLevel).catch(() => setLevel(null)); // a warning only: never block the issue on it
     accessoryItemApi.units(pending.pack.accessory_item_id)
       .then((us) => { setUnits(us); setUomId(us.find((u) => u.is_base)?.uom_id ?? null); })
       .catch((e: Error) => toast.error(e.message));
@@ -201,6 +205,9 @@ function QtyDialog({ pending, onClose, onSave }: Readonly<{
   const base = Number(qty) * Number(unit?.factor ?? 1);
   const over = base > pending.left ? base - Math.max(pending.left, 0) : 0;
   const canSave = base > 0 && (over === 0 || reason.trim() !== "") && !saving;
+  // Item 39: lines not confirmed yet are already out of "free", so this issue comes off it.
+  const leftAfter = level ? Number(level.free) - base : null;
+  const belowMin = level != null && leftAfter != null && base > 0 && leftAfter < Number(level.min_stock);
 
   const save = async () => {
     if (!canSave) return;
@@ -234,6 +241,15 @@ function QtyDialog({ pending, onClose, onSave }: Readonly<{
             <WeighCalculator itemId={pending.pack.accessory_item_id} unit={pending.pack.uom_code}
               allowsDecimals={!!units.find((u) => u.is_base)?.allows_decimals}
               onUse={(n) => { setQty(String(n)); setUomId(units.find((u) => u.is_base)?.uom_id ?? null); }} />
+          )}
+          {belowMin && level && leftAfter != null && (
+            <p className="flex items-start gap-1.5 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-200">
+              <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
+              <span>
+                {t("msIssueWarn", { item: pending.pack.item_code, left: fmtQty(Math.max(leftAfter, 0)), min: fmtQty(Number(level.min_stock)) })}
+                {" "}<span dir="ltr">({pending.pack.uom_code})</span>
+              </span>
+            </p>
           )}
           {over > 0 && (
             <div className="space-y-1.5 rounded-md border border-red-300 bg-red-50 dark:bg-red-950/30 p-3">

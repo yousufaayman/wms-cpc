@@ -128,6 +128,8 @@ export interface AccessoryItem {
   weight_tolerance_pct?: string | null;
   weighs?: boolean;
   tolerance_pct?: string | null;
+  /** Item 39: minimum stock in the base unit (null = none; never on a template). */
+  min_stock?: string | null;
 }
 
 /** Item 32: a reference sample: `sample_qty` (base unit) weighs `sample_weight_kg`. */
@@ -193,6 +195,7 @@ export interface AccessoryItemCreate {
   refs: AccessoryItemRefCreate[]; // at least one
   count_by_weight?: boolean | null; // item 32: null = the category's default
   weight_tolerance_pct?: number | null; // admin only
+  min_stock?: number | null; // item 39: base unit, null = no minimum
 }
 
 /** Category and client aren't editable. Send color/size as null to clear them. */
@@ -200,6 +203,7 @@ export type AccessoryItemUpdate = Partial<Pick<AccessoryItem, 'description' | 'c
   variable_values?: Record<string, string | null>; // variants only: the full new set
   count_by_weight?: boolean; // item 32 (not on variants: they follow the base item)
   weight_tolerance_pct?: number | null; // admin only; null = back to the default (3%)
+  min_stock?: number | null; // item 39: null = remove the minimum
 };
 
 export type AccessoryItemKind = 'plain' | 'template' | 'variant';
@@ -345,7 +349,7 @@ export const accessoryItemApi = {
 
 /** Columns of the import sheet, in order. */
 export const IMPORT_COLUMNS = [
-  'category', 'client', 'base_unit', 'description', 'color', 'size', 'ref_owner', 'ref_code', 'ref_description',
+  'category', 'client', 'base_unit', 'description', 'color', 'size', 'ref_owner', 'ref_code', 'ref_description', 'min_stock',
 ] as const;
 export type ImportColumn = (typeof IMPORT_COLUMNS)[number];
 
@@ -353,7 +357,8 @@ export type ImportColumn = (typeof IMPORT_COLUMNS)[number];
 export interface ItemImportMessage {
   code:
     | 'required' | 'too_long' | 'unknown' | 'switched_off' | 'no_client_code'
-    | 'other_client' | 'ref_taken' | 'ref_twice' | 'similar_item' | 'similar_row';
+    | 'other_client' | 'ref_taken' | 'ref_twice' | 'similar_item' | 'similar_row'
+    | 'bad_number' | 'whole_number';
   field: ImportColumn | null;
   value: string | null;
   max: number | null;

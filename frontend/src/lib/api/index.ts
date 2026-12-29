@@ -289,6 +289,7 @@ export {
   type ReceivePacksOut,
   type LookupRow,
   type AttentionCounts,
+  type StockLevel,
 } from './accessory-packs';
 export {
   accessoryRequirementApi,
