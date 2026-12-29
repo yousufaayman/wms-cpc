@@ -2516,7 +2516,7 @@ export const translations = {
     aaIssued: "المنصرف",
     aaReturned: "المرتجع",
     aaSupplierReturns: "مرتجع للمورد",
-    aaWrittenOff: "المشطوب",
+    aaWrittenOff: "المُعدَم",
     aaAdjusted: "التسويات",
     aaReclassified: "إعادة التصنيف",
     aaIssuedToJos: "المنصرف لأوامر التشغيل",
