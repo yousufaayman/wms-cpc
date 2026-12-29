@@ -84,11 +84,12 @@ type Form = {
   values: Record<string, string>; // a variant's values
   count_by_weight: boolean; // item 32
   tolerance: string; // item 32, admin only; "" = the default 3%
+  min_stock: string; // item 39; "" = no minimum. Never on a template
 };
 
 const BLANK: Form = {
   category_id: "", client_id: "", description: "", color: "", size: "", base_uom_id: "", active: true, values: {},
-  count_by_weight: false, tolerance: "",
+  count_by_weight: false, tolerance: "", min_stock: "",
 };
 
 /** One reference being typed. `party` is "c:<client id>" or "s:<supplier id>". */
@@ -298,6 +299,7 @@ const AccessoryItems = () => {
       values: { ...(item.variable_values ?? {}) },
       count_by_weight: !!item.count_by_weight,
       tolerance: item.weight_tolerance_pct != null ? String(Number(item.weight_tolerance_pct)) : "",
+      min_stock: item.min_stock != null ? String(Number(item.min_stock)) : "",
     });
     setConvForm({ uom_id: "", factor: "" });
     setNewRef(blankRef(item.client_id));
@@ -377,12 +379,15 @@ const AccessoryItems = () => {
         size: form.size.trim() || null,
         base_uom_id: Number(form.base_uom_id),
       };
+      // Item 39: a template holds no stock, so it never gets a minimum.
+      const minStock = editing?.is_template ? {} : { min_stock: form.min_stock.trim() ? Number(form.min_stock) : null };
       // Item 32: a variant follows its base item; the tolerance is admin only.
       const tolerance = isAdmin ? { weight_tolerance_pct: form.tolerance.trim() ? Number(form.tolerance) : null } : {};
       if (editing) {
         const variantEdit = editing.parent_template_id != null;
         await accessoryItemApi.update(editing.id, {
           ...common,
+          ...minStock,
           active: form.active,
           ...(variantEdit ? {
             base_uom_id: undefined, // the template's
@@ -393,6 +398,7 @@ const AccessoryItems = () => {
       } else {
         const created = await accessoryItemApi.create({
           ...common,
+          ...minStock,
           category_id: Number(form.category_id),
           client_id: form.client_id === GENERIC ? null : Number(form.client_id),
           count_by_weight: form.count_by_weight,
@@ -713,35 +719,60 @@ const AccessoryItems = () => {
                       disabled={readOnly || conversions.length > 0 || isVariant || variants.length > 0} />
                   </div>
                 </div>
-                {/* Item 32: count by weight */}
-                {!isToolForm && (
-                  <div className="space-y-3 rounded-md border p-3">
-                    <div className="flex items-center justify-between gap-3">
-                      <Label htmlFor="cbw">{t("cbwCountByWeight")}</Label>
-                      <Switch id="cbw" checked={isVariant ? !!editing?.weighs : form.count_by_weight}
-                        disabled={readOnly || isVariant || isKgUnit}
-                        onCheckedChange={(v) => setForm({ ...form, count_by_weight: v })} />
-                    </div>
-                    {isKgUnit && <p className="text-xs text-muted-foreground">{t("cbwKgItem")}</p>}
-                    {(isVariant ? !!editing?.weighs : form.count_by_weight) && (
-                      <div className="space-y-1">
-                        <Label htmlFor="cbw_tol">{t("cbwTolerance")}</Label>
-                        <Input id="cbw_tol" type="number" min="0.01" max="100" step="0.5" className="w-32"
-                          placeholder={String(DEFAULT_WEIGHT_TOLERANCE)}
-                          value={isVariant ? (editing?.tolerance_pct != null ? String(Number(editing.tolerance_pct)) : "") : form.tolerance}
-                          disabled={!isAdmin || isVariant || readOnly}
-                          onChange={(e) => setForm({ ...form, tolerance: e.target.value })} />
-                        <p className="text-xs text-muted-foreground">
-                          {t("cbwToleranceDefault")}{!isAdmin && ` · ${t("cbwAdminOnly")}`}
-                        </p>
+                {/* Item 39 minimum stock + item 32 count by weight, side by side */}
+                {!isToolForm && (() => {
+                  const showMin = !editing?.is_template; // a template holds no stock
+                  const weighs = isVariant ? !!editing?.weighs : form.count_by_weight;
+                  return <>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      {showMin && (
+                        <div className="flex min-w-0 flex-col gap-2 rounded-md border p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <Label htmlFor="min_stock" className="min-w-0">{t("msMinStock")}</Label>
+                            <div className="flex items-center gap-1.5">
+                              <Input id="min_stock" type="number" min="0" step="any" className="h-8 w-28" dir="ltr"
+                                value={form.min_stock} disabled={readOnly}
+                                onChange={(e) => setForm({ ...form, min_stock: e.target.value })} />
+                              <span className="w-10 text-xs text-muted-foreground" dir="ltr">
+                                {form.base_uom_id ? uomCode(Number(form.base_uom_id)) : ""}
+                              </span>
+                            </div>
+                          </div>
+                          <p className="text-xs text-muted-foreground">{t("msLeaveEmpty")}</p>
+                        </div>
+                      )}
+                      <div className={`flex min-w-0 flex-col gap-2 rounded-md border p-3 ${showMin ? "" : "sm:col-span-2"}`}>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <Label htmlFor="cbw" className="min-w-0">{t("cbwCountByWeight")}</Label>
+                          <Switch id="cbw" checked={weighs}
+                            disabled={readOnly || isVariant || isKgUnit}
+                            onCheckedChange={(v) => setForm({ ...form, count_by_weight: v })} />
+                        </div>
+                        {isKgUnit && <p className="text-xs text-muted-foreground">{t("cbwKgItem")}</p>}
+                        {weighs && <>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <Label htmlFor="cbw_tol" className="min-w-0 font-normal">{t("cbwTolerance")}</Label>
+                            <div className="flex items-center gap-1.5">
+                              <Input id="cbw_tol" type="number" min="0.01" max="100" step="0.5" className="h-8 w-28" dir="ltr"
+                                placeholder={String(DEFAULT_WEIGHT_TOLERANCE)}
+                                value={isVariant ? (editing?.tolerance_pct != null ? String(Number(editing.tolerance_pct)) : "") : form.tolerance}
+                                disabled={!isAdmin || isVariant || readOnly}
+                                onChange={(e) => setForm({ ...form, tolerance: e.target.value })} />
+                              <span className="w-10" aria-hidden />{/* lines the box up with the minimum's unit */}
+                            </div>
+                          </div>
+                          <p className="text-xs text-muted-foreground">
+                            {t("cbwToleranceDefault")}{!isAdmin && ` · ${t("cbwAdminOnly")}`}
+                          </p>
+                        </>}
                       </div>
-                    )}
+                    </div>
                     {editing && editing.weighs && !editing.is_template && (
                       <WeightSamplesPanel itemId={editing.id} unit={uomCode(editing.base_uom_id)}
                         canWeigh={can("receive_accessories")} />
                     )}
-                  </div>
-                )}
+                  </>;
+                })()}
 
                 {similar.length > 0 && (
                   <div className="space-y-1 rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">

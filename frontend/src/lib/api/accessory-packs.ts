@@ -119,6 +119,8 @@ export interface PackQuery extends StockFilters {
 export interface StockQuery extends StockFilters {
   group_by: StockGroupBy;
   include_empty?: boolean;
+  /** Item 39: only items below their minimum stock (by item). */
+  below_min?: boolean;
   /** By item: one row per template holding its variants' stock. */
   group_variants?: boolean;
 }
@@ -213,7 +215,29 @@ export interface AttentionCounts {
   days: number;
 }
 
+/** Item 39: an item with a minimum against its free stock here (base unit).
+ *  red < minimum <= amber < 1.5 x minimum <= green. */
+export interface StockLevel {
+  accessory_item_id: number;
+  code: string;
+  description: string;
+  template_id: number | null;
+  uom_code: string | null;
+  min_stock: string;
+  on_hand: string;
+  held: string;
+  free: string;
+  level_pct: string;
+  status: 'red' | 'amber' | 'green';
+}
+
 export const accessoryPackApi = {
+  /** Every item with a minimum, emptiest first. */
+  stockLevels: (warehouseId: number) =>
+    api.request<StockLevel[]>(`/accessory-packs/stock-levels${toQuery({ warehouse_id: warehouseId })}`),
+  /** One item's level; null = it has no minimum. */
+  stockLevel: (itemId: number, warehouseId: number) =>
+    api.request<StockLevel | null>(`/accessory-packs/stock-levels/${itemId}${toQuery({ warehouse_id: warehouseId })}`),
   lookup: (warehouseId: number, code: string) =>
     api.request<LookupRow[]>(`/accessory-packs/lookup${toQuery({ warehouse_id: warehouseId, code })}`),
   attention: (warehouseId: number) =>
