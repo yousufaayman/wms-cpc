@@ -11,21 +11,26 @@ export type Permission =
   | "warehouse_racks"
   | "logical_locations"
   | "analytics"
+  | "assign_racks"
   | "operations"
   // Accessory warehouse (see authz.py for what each covers)
   | "manage_accessory_items"
   | "receive_accessories"
   | "confirm_accessory_receipts"
-  | "manage_jo_requirements"
   | "issue_accessories"
   | "needle_exchange"
-  | "adjust_accessories";
+  | "needle_setup"
+  | "adjust_accessories"
+  // Stock counts (item 36)
+  | "count_stock"
+  | "manage_stock_counts";
 
 const ROLE_PERMISSIONS: Record<WmsRole, Set<Permission>> = {
   admin: new Set(), // admin bypasses the set entirely — see hasPermission
   W_Manager: new Set<Permission>([
     "create_receipts",
     "ingest_fabric",
+    "assign_racks",
     "manage_expected_deliveries",
     "warehouse_racks",
     "logical_locations",
@@ -34,24 +39,27 @@ const ROLE_PERMISSIONS: Record<WmsRole, Set<Permission>> = {
     "manage_accessory_items",
     "receive_accessories",
     "confirm_accessory_receipts",
-    "manage_jo_requirements",
     "issue_accessories",
     "needle_exchange",
+    "needle_setup",
+    "count_stock",
+    "manage_stock_counts",
   ]),
   W_Worker: new Set<Permission>([
     "create_receipts",
     "ingest_fabric",
+    "assign_racks",
     "operations",
     "receive_accessories",
     "issue_accessories",
     "needle_exchange",
+    "count_stock",
   ]),
   gen_ops: new Set<Permission>([
     "manage_expected_deliveries",
     "logical_locations",
     "analytics",
     "operations",
-    "manage_jo_requirements",
   ]),
   Viewer: new Set<Permission>([
     "analytics",

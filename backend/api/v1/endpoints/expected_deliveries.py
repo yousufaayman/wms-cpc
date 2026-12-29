@@ -1,13 +1,14 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from backend import models
 from backend.core.authz import ensure_admin, PERM_OPERATIONS, PERM_MANAGE_EXPECTED_DELIVERIES
 from backend.core.deps import get_db, get_current_user, require_permission
 from backend.crud import expected_deliveries as crud
-from backend.core.warehouse_modules import FABRIC, ensure_module, ensure_same_warehouse_type
+from backend.core.warehouse_modules import ACCESSORY, FABRIC, ensure_module, ensure_same_warehouse_type
 from backend.schemas import (
+    DeliveryLinePack,
     ExpectedDelivery,
     ExpectedDeliveryCreate,
     ExpectedDeliveryUpdate,
@@ -33,11 +34,13 @@ def list_expected_deliveries(
     warehouse_id: Optional[int] = Query(None),
     status: Optional[str] = Query(None),
     open_only: bool = Query(False),
+    # Item 18: accessory deliveries with a line over expected, or closed short
+    flag: Optional[Literal["over_received", "closed_short"]] = Query(None),
     db: Session = Depends(get_db),
     current_user: models.User = _REQUIRE_VIEW,
 ):
     return crud.get_expected_deliveries(
-        db, skip=skip, limit=limit, warehouse_id=warehouse_id, status=status, open_only=open_only
+        db, skip=skip, limit=limit, warehouse_id=warehouse_id, status=status, open_only=open_only, flag=flag,
     )
 
 
@@ -118,13 +121,31 @@ def add_delivery_item(
     delivery = crud.get_expected_delivery(db, delivery_id=delivery_id)
     if not delivery:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_NOT_FOUND)
-    # Today's lines are all fabric (dyed code or undyed material); accessory
-    # lines arrive in item 15. Deliveries with no warehouse are legacy fabric.
+    # Fabric lines (dyed code or undyed material) go on Fabric deliveries;
+    # deliveries with no warehouse are legacy fabric. Accessory lines (item 15)
+    # only on Accessory deliveries.
+    wh_type = None
     if delivery.warehouse_id is not None:
         wh = ensure_module(db, delivery.warehouse_id, "expected_deliveries")
-        if getattr(wh.type, "value", wh.type) != FABRIC:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Fabric lines can only be added to Fabric warehouse deliveries")
-    return crud.add_delivery_item(db, delivery_id=delivery_id, item=item)
+        wh_type = getattr(wh.type, "value", wh.type)
+    if item.accessory_item_id is not None:
+        if wh_type != ACCESSORY:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Accessory lines can only be added to Accessory warehouse deliveries")
+    elif wh_type not in (None, FABRIC):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Fabric lines can only be added to Fabric warehouse deliveries")
+    try:
+        return crud.add_delivery_item(db, delivery_id=delivery_id, item=item)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+
+@router.get("/items/{item_id}/packs", response_model=List[DeliveryLinePack])
+def list_line_packs(item_id: int, db: Session = Depends(get_db), current_user: models.User = _REQUIRE_VIEW):
+    """Item 18: the packs received on one accessory delivery line."""
+    line = db.get(models.ExpectedDeliveryItem, item_id)
+    if line is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_ITEM_NOT_FOUND)
+    return crud.line_packs(db, item_id)
 
 
 @router.put("/items/{item_id}", response_model=ExpectedDeliveryItem)
@@ -134,7 +155,10 @@ def update_delivery_item(
     db: Session = Depends(get_db),
     current_user: models.User = _REQUIRE_MANAGE,
 ):
-    result = crud.update_delivery_item(db, item_id=item_id, item=item)
+    try:
+        result = crud.update_delivery_item(db, item_id=item_id, item=item)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
     if not result:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_ITEM_NOT_FOUND)
     return result
@@ -142,5 +166,9 @@ def update_delivery_item(
 
 @router.delete("/items/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_delivery_item(item_id: int, db: Session = Depends(get_db), current_user: models.User = _REQUIRE_MANAGE):
-    if not crud.delete_delivery_item(db, item_id=item_id):
+    try:
+        deleted = crud.delete_delivery_item(db, item_id=item_id)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    if not deleted:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_ITEM_NOT_FOUND)

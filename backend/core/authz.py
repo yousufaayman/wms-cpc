@@ -51,6 +51,10 @@ PERM_WAREHOUSE_RACKS = "warehouse_racks"
 PERM_LOGICAL_LOCATIONS = "logical_locations"
 PERM_ANALYTICS = "analytics"
 
+# Assign to Rack (item 31): put rolls, packs and tools on a rack by scanning,
+# and move packs between racks.
+PERM_ASSIGN_RACKS = "assign_racks"
+
 # General operational access: viewing/creating material requests, and
 # viewing expected deliveries. Granted to every role except Viewer, who is
 # read-only and restricted to receipts, fabric inventory, and analytics.
@@ -61,26 +65,40 @@ PERM_OPERATIONS = "operations"
 # permission, as with fabric. Reclassify, merge-duplicate-items and reversals
 # are admin-only: they get no permission and are checked with ensure_admin.
 #   manage_accessory_items     create/edit items, templates, variants, trim refs
-#   receive_accessories        supplier receipts, split into packs, labels, move packs
-#   confirm_accessory_receipts confirm accessory receipts (posts to the ledger);
+#   receive_accessories        receive packs against expected deliveries, labels
+#                              (moving packs = assign_racks, item 31)
+#   confirm_accessory_receipts confirm accessory issue receipts and send supplier
+#                              returns (both post to the ledger);
 #                              separate from confirm_receipts so W_Manager can
-#                              confirm accessories while fabric stays admin-only
-#   manage_jo_requirements     JO accessory requirement lines
-#   issue_accessories          issue to JOs, returns from the floor, split/merge packs
-#   needle_exchange            needle exchanges
-#   adjust_accessories         adjustments, write-offs, opening balance (admin only)
+#                              confirm accessories while fabric stays admin-only.
+#                              Receiving needs no confirm (D-7)
+#   issue_accessories          issue to JOs, returns from the floor, split/merge packs,
+#                              scan packs onto supplier returns
+#   needle_exchange            needle exchanges (item 29)
+#   needle_setup               a needle exchange for a new machine set-up, the
+#                              only kind with no needles returned (D-3)
+#   adjust_accessories         adjustments, write-offs, opening balance, fixing a
+#                              stock count difference (admin only)
+# Stock counts (item 36, warehouse-neutral):
+#   count_stock                enter counts on an open stock count
+#   manage_stock_counts        start / close a stock count, see the results
+# JO accessory requirements are written by another system; WMS only reads
+# them, so there is no permission to manage them.
 PERM_MANAGE_ACCESSORY_ITEMS = "manage_accessory_items"
 PERM_RECEIVE_ACCESSORIES = "receive_accessories"
 PERM_CONFIRM_ACCESSORY_RECEIPTS = "confirm_accessory_receipts"
-PERM_MANAGE_JO_REQUIREMENTS = "manage_jo_requirements"
 PERM_ISSUE_ACCESSORIES = "issue_accessories"
 PERM_NEEDLE_EXCHANGE = "needle_exchange"
+PERM_NEEDLE_SETUP = "needle_setup"
 PERM_ADJUST_ACCESSORIES = "adjust_accessories"
+PERM_COUNT_STOCK = "count_stock"
+PERM_MANAGE_STOCK_COUNTS = "manage_stock_counts"
 
 ROLE_PERMISSIONS = {
     ROLE_W_MANAGER: {
         PERM_CREATE_RECEIPTS,
         PERM_INGEST_FABRIC,
+        PERM_ASSIGN_RACKS,
         PERM_MANAGE_EXPECTED_DELIVERIES,
         PERM_WAREHOUSE_RACKS,
         PERM_LOGICAL_LOCATIONS,
@@ -89,24 +107,27 @@ ROLE_PERMISSIONS = {
         PERM_MANAGE_ACCESSORY_ITEMS,
         PERM_RECEIVE_ACCESSORIES,
         PERM_CONFIRM_ACCESSORY_RECEIPTS,
-        PERM_MANAGE_JO_REQUIREMENTS,
         PERM_ISSUE_ACCESSORIES,
         PERM_NEEDLE_EXCHANGE,
+        PERM_NEEDLE_SETUP,
+        PERM_COUNT_STOCK,
+        PERM_MANAGE_STOCK_COUNTS,
     },
     ROLE_W_WORKER: {
         PERM_CREATE_RECEIPTS,
         PERM_INGEST_FABRIC,
+        PERM_ASSIGN_RACKS,
         PERM_OPERATIONS,
         PERM_RECEIVE_ACCESSORIES,
         PERM_ISSUE_ACCESSORIES,
         PERM_NEEDLE_EXCHANGE,
+        PERM_COUNT_STOCK,
     },
     ROLE_GEN_OPS: {
         PERM_MANAGE_EXPECTED_DELIVERIES,
         PERM_LOGICAL_LOCATIONS,
         PERM_ANALYTICS,
         PERM_OPERATIONS,
-        PERM_MANAGE_JO_REQUIREMENTS,
     },
     ROLE_VIEWER: {
         PERM_ANALYTICS,

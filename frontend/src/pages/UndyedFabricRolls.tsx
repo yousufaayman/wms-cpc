@@ -328,6 +328,7 @@ const UndyedFabricRolls = () => {
         supplier: supplierName() ?? undefined,
         received_date: new Date().toISOString(),
         rack_id: resolvedRack?.id ?? undefined,
+        warehouse_id: warehouseId,
       };
       const roll = await undyedFabricRollApi.create(payload);
       setSessionRolls((prev) => [roll, ...prev]);
@@ -423,7 +424,7 @@ const UndyedFabricRolls = () => {
     <PageTransition>
       <div className="min-h-screen bg-background flex">
         <Sidebar />
-        <main className="flex-1 p-8 space-y-6 overflow-auto">
+        <main className="flex-1 min-w-0 p-4 md:p-8 space-y-6 overflow-auto">
           {/* Header */}
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">

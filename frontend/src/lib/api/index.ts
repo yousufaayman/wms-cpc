@@ -7,7 +7,8 @@ export {
   type Warehouse,
   type WarehouseType,
   type WarehouseCreate,
-  type WarehouseUpdate
+  type WarehouseUpdate,
+  type WarehouseAdminRow,
 } from './warehouses';
 
 // Export warehouse rack types and API
@@ -43,12 +44,65 @@ export {
 // Export logical location types and API
 export {
   logicalLocationApi,
+  isInternalTarget,
   type LogicalLocation,
   type LogicalLocationType,
   type LogicalLocationCreate,
   type LogicalLocationUpdate,
   type LogicalLocationFilters
 } from './logical-locations';
+
+// Accessory units, conversions, categories (item 7)
+export {
+  uomApi,
+  accessoryCategoryApi,
+  type Uom,
+  type UomCreate,
+  type UomUpdate,
+  type UomConversion,
+  type UomConversionCreate,
+  type AccessoryCategory,
+  type AccessoryCategoryCreate,
+  type AccessoryCategoryUpdate
+} from './accessory-setup';
+
+export {
+  accessoryItemApi,
+  valueSummary,
+  type AccessoryItem,
+  type AccessoryItemCreate,
+  type AccessoryItemUpdate,
+  type AccessoryItemQuery,
+  type SimilarItemQuery,
+  type AccessoryItemPage,
+  type AccessoryItemUnit,
+  type ItemConversionCreate,
+  type AccessoryItemRef,
+  type AccessoryItemRefCreate,
+  type AccessoryItemRefUpdate,
+  type AccessoryItemField,
+  type AccessoryItemFieldCreate,
+  type AccessoryItemFieldUpdate,
+  type AccessoryItemKind,
+  type AccessoryValueLine,
+  type AccessoryClientRef,
+  type AccessorySupplierRef,
+  type AccessoryVariantCreate,
+  type AccessoryItemMergePreview,
+  type AccessoryItemMergeOut,
+  type FieldType,
+  IMPORT_COLUMNS,
+  type ImportColumn,
+  type ItemImportMessage,
+  type ItemImportRow,
+  type ItemImportPreview,
+  type ItemImportCreated,
+  type WeightSample,
+  type WeightSampleCreate,
+  DEFAULT_WEIGHT_TOLERANCE,
+  estimateQty,
+  weightFor,
+} from './accessory-items';
 
 // Export supplier receipt types and API
 export {
@@ -199,7 +253,89 @@ export {
   type ExpectedDeliveryFilters,
   type ExpectedDeliveryStatus,
   type SupplierType,
+  type LineReceiveState,
+  type DeliveryLinePack,
+  type DeliveryFlag,
+  isLineHasPacksError,
 } from './expected-deliveries';
 
 // Export feature flag types and API
 export { featureApi, type Features } from './features';
+
+// Accessory packs + stock (items 12-14)
+export {
+  accessoryPackApi,
+  packOpsApi,
+  accessoryPostingApi,
+  type ReturnableLine,
+  type ReturnIn,
+  type SplitIn,
+  type ReclassifyIn,
+  type AdjustIn,
+  type WriteOffIn,
+  type PackFree,
+  type AccessoryPack,
+  type AccessoryPackPage,
+  type PackQuery,
+  type PackStatus,
+  type StockFilters,
+  type StockQuery,
+  type StockGroupBy,
+  type StockRow,
+  type StockTotal,
+  type StockPage,
+  type PackLedgerEntry,
+  type PackMove,
+  type ReceivePacksIn,
+  type ReceivePacksOut,
+  type LookupRow,
+  type AttentionCounts,
+  type StockLevel,
+} from './accessory-packs';
+export {
+  accessoryRequirementApi,
+  type AccessoryRequirement,
+  type AccessoryRequirementPage,
+  type RequirementQuery,
+  type RequirementStatus,
+  type RequirementEntry,
+  type RequirementJobOrder,
+  type TrackedItem,
+  type AccessoryShortage,
+  type OpenJobOrder,
+} from './accessory-requirements';
+export {
+  accessoryAnalyticsApi,
+  type ReportItem,
+  type FlowRow,
+  type JoIssues,
+  type JoIssueLine,
+  type SlowMovingRow,
+  type DeliveryReportRow,
+  type ReportSheet,
+  type ReportFilters,
+  type ReportSupplier,
+  type ReceivedBySupplier,
+  type FlowEntry,
+} from './accessory-analytics';
+export {
+  returnableToolApi,
+  type ReturnableUnit,
+  type ReturnableAddIn,
+  type ReturnableAdded,
+  type ReturnableSummaryRow,
+  type ReturnableHeld,
+  type ProductionLine,
+  type ReturnableMovement,
+  type ReturnableMovementType,
+  type ReturnableRetired,
+  type ReturnableLineHoldings,
+  type ReturnableLineTool,
+  type ReturnableOverdue,
+} from './returnable-tools';
+export {
+  needleExchangeApi,
+  type NeedleExchange,
+  type NeedleExchangeIn,
+  type NeedleExchangeType,
+} from './needle-exchanges';

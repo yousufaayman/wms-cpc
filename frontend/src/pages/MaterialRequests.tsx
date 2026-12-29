@@ -21,12 +21,13 @@ import {
   materialRequestApi, type MaterialRequest,
   materialRequestFulfillmentApi,
   warehouseApi, type Warehouse,
-  logicalLocationApi, type LogicalLocation,
+  logicalLocationApi, type LogicalLocation, isInternalTarget,
   clientApi, type Client,
   internalReceiptApi, supplierReceiptApi, externalReceiptApi,
   type ReceiptKind,
 } from "@/lib/api";
 import { toast } from "sonner";
+import AccessoryRequirementsPanel from "@/components/accessory-requirements/AccessoryRequirementsPanel";
 
 function FulfilledBadge({ fulfilled, label }: Readonly<{ fulfilled: boolean; label: string }>) {
   const style = fulfilled
@@ -52,6 +53,7 @@ export default function MaterialRequests() {
   const { isAdmin } = useCurrentUser();
   // The page is behind RequireModule, so a warehouse is always selected.
   const { warehouse: currentWarehouse } = useWarehouse();
+  const isAccessory = currentWarehouse?.type === "Accessory";
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const warehouseParam = searchParams.get("warehouse");
@@ -169,9 +171,10 @@ export default function MaterialRequests() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [issueFor, receiptMode, receiptKind, sourceWarehouseId, locations]);
 
-  // internal/supplier receipts target a logical location of the matching type
+  // supplier receipts target suppliers; internal receipts target internal
+  // locations or production lines
   const filteredLocations = locations.filter(l =>
-    receiptKind === "supplier" ? l.location_type === "supplier" : l.location_type === "internal",
+    receiptKind === "supplier" ? l.location_type === "supplier" : isInternalTarget(l),
   );
 
   const canIssue =
@@ -280,7 +283,7 @@ export default function MaterialRequests() {
         <Sidebar />
         {/* min-w-0 lets the requests table scroll inside its own overflow
             wrapper instead of widening the whole page */}
-        <main className="flex-1 min-w-0 p-6 space-y-6">
+        <main className="flex-1 min-w-0 p-4 md:p-6 space-y-6">
           {/* Header */}
           <div>
             <h1 className="text-2xl font-bold flex items-center gap-2">
@@ -288,11 +291,13 @@ export default function MaterialRequests() {
               {t("materialRequests")}
             </h1>
             <p className="text-muted-foreground text-sm mt-1">{t("materialRequestsDesc")}</p>
-            {currentWarehouse?.type === "Accessory" && (
-              <p className="text-sm mt-2 rounded-md border bg-muted/50 px-3 py-2">{t("accessoryRequirementsComingSoon")}</p>
-            )}
           </div>
 
+          {/* Accessory warehouses: job order accessory requirements (item 19);
+              fabric requests belong to Fabric warehouses */}
+          {isAccessory ? (
+            <AccessoryRequirementsPanel warehouseId={currentWarehouse?.id ?? null} />
+          ) : (
           <Tabs defaultValue="job-orders">
             <TabsList>
               <TabsTrigger value="job-orders">{t("jobOrdersTab")}</TabsTrigger>
@@ -460,6 +465,7 @@ export default function MaterialRequests() {
               </Card>
             </TabsContent>
           </Tabs>
+          )}
         </main>
       </div>
 

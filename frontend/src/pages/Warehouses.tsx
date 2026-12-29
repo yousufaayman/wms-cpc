@@ -9,6 +9,7 @@ import PageTransition from "@/components/PageTransition";
 import { useTranslation } from "@/hooks/useTranslation";
 import LanguageToggle from "@/components/LanguageToggle";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { WAREHOUSE_TYPE_LABEL } from "@/lib/warehouseTypeLabels";
 
 const Warehouses = () => {
   const navigate = useNavigate();
@@ -34,7 +35,7 @@ const Warehouses = () => {
   };
 
   // Helper function to get warehouse type badge variant
-  const getWarehouseTypeBadgeVariant = (type: WarehouseType) => {
+  const getWarehouseTypeBadgeVariant = (type: WarehouseType): "default" | "secondary" | "outline" => {
     switch (type) {
       case 'Fabric':
         return 'default';
@@ -118,13 +119,16 @@ const Warehouses = () => {
         <div className="text-center mb-12">
           <h1 className="text-4xl font-bold text-primary mb-4">{t('selectWarehouse')}</h1>
           <div className="flex items-center justify-center gap-3 mt-4">
-            <Button
-              variant="outline"
-              size="lg"
-              className="hover:bg-primary hover:text-primary-foreground transition-all duration-300"
-            >
-              {t('warehouseManagement')}
-            </Button>
+            {isAdmin && (
+              <Button
+                variant="outline"
+                size="lg"
+                className="hover:bg-primary hover:text-primary-foreground transition-all duration-300"
+                onClick={() => navigate('/warehouse-management')}
+              >
+                {t('warehouseManagement')}
+              </Button>
+            )}
             {isAdmin && (
               <Button
                 variant="outline"
@@ -166,11 +170,11 @@ const Warehouses = () => {
               <CardHeader className="text-center pb-4">
                 <CardTitle className="text-primary group-hover:text-primary/80 transition-colors duration-300">{warehouse.name}</CardTitle>
                 <Badge 
-                  variant={getWarehouseTypeBadgeVariant(warehouse.type) as any}
+                  variant={getWarehouseTypeBadgeVariant(warehouse.type)}
                   className="mt-2 inline-flex items-center gap-1"
                 >
                   {getWarehouseTypeIcon(warehouse.type)}
-                  {warehouse.type}
+                  {WAREHOUSE_TYPE_LABEL[warehouse.type] ? t(WAREHOUSE_TYPE_LABEL[warehouse.type]) : warehouse.type}
                 </Badge>
               </CardHeader>
               <CardContent>

@@ -15,13 +15,16 @@ import Sidebar from "@/components/Sidebar";
 import { useTranslation } from "@/hooks/useTranslation";
 import LanguageToggle from "@/components/LanguageToggle";
 import { ReceiverField } from "@/components/ReceiverField";
+import AccessoryIssueScan from "@/components/accessory-issue/AccessoryIssueScan";
+import { NewIssueForm } from "@/components/accessory-issue/NewIssueForm";
+import SupplierReturnScan from "@/components/accessory-issue/SupplierReturnScan";
 import {
   supplierReceiptApi,
   internalReceiptApi,
   externalReceiptApi,
   clientApi, type Client,
   warehouseApi, type Warehouse,
-  logicalLocationApi, type LogicalLocation,
+  logicalLocationApi, type LogicalLocation, isInternalTarget,
   fabricRollApi, type FabricRollDetail,
   undyedFabricRollApi, type UndyedFabricRollDetail,
   fabricReceiptItemApi, type ReceiptKind,
@@ -46,10 +49,11 @@ interface ScannedRoll extends RollSummary {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function getLocationFilter(kind: Kind): string {
-  if (kind === "supplier") return "supplier";
-  if (kind === "internal") return "internal";
-  return "";
+/** Which target locations a receipt kind may pick; null = no location (external). */
+function getLocationFilter(kind: Kind): ((l: LogicalLocation) => boolean) | null {
+  if (kind === "supplier") return (l) => l.location_type === "supplier";
+  if (kind === "internal") return isInternalTarget;
+  return null;
 }
 
 async function createReceiptByKind(
@@ -112,10 +116,8 @@ function SetupView({
   remarks, setRemarks,
   onProcess, processing, hasExistingReceipt, t,
 }: Readonly<SetupProps>) {
-  const locationType = getLocationFilter(kind);
-  const filteredLocations = locationType
-    ? locations.filter(l => l.location_type === locationType)
-    : locations;
+  const locationFilter = getLocationFilter(kind);
+  const filteredLocations = locationFilter ? locations.filter(locationFilter) : locations;
 
   const canProcess = sourceWarehouseId !== null &&
     (kind === "external" ? receiver.trim().length > 0 : targetLocationId !== null);
@@ -821,6 +823,49 @@ const CreateReceipt = () => {
     );
   }
 
+  // Accessory warehouses (item 20): an internal receipt is an issue to a job
+  // order, with its own start form and pack scan page instead of rolls.
+  const issueWarehouseId = sourceWarehouseId ?? (warehouseParam ? Number(warehouseParam) : null);
+  if (resolvedKind === "internal" && warehouses.find(w => w.id === issueWarehouseId)?.type === "Accessory") {
+    return (
+      <PageTransition>
+        <div className="min-h-screen bg-background flex">
+          {receiptId === null && <Sidebar />}
+          <main className="flex-1 min-w-0 p-4 md:p-6">
+            {receiptId !== null ? (
+              <AccessoryIssueScan receiptId={receiptId} warehouseId={issueWarehouseId} />
+            ) : (
+              <div className="max-w-md mx-auto space-y-6">
+                <Button variant="ghost" onClick={() => navigate(`/receipts${warehouseQuery}`)}>
+                  <ArrowLeft className="h-4 w-4 mr-2" />{t("receipts")}
+                </Button>
+                <Card>
+                  <CardHeader><CardTitle>{t("newInternalReceipt")}</CardTitle></CardHeader>
+                  <CardContent><NewIssueForm warehouseId={issueWarehouseId!} /></CardContent>
+                </Card>
+              </div>
+            )}
+          </main>
+        </div>
+      </PageTransition>
+    );
+  }
+
+  // Accessory warehouses (item 22): a supplier receipt is a supplier return.
+  // The usual setup form creates it; scanning takes packs instead of rolls.
+  if (resolvedKind === "supplier" && scanning && receiptId !== null
+      && warehouses.find(w => w.id === issueWarehouseId)?.type === "Accessory") {
+    return (
+      <PageTransition>
+        <div className="min-h-screen bg-background flex">
+          <main className="flex-1 min-w-0 p-4 md:p-6">
+            <SupplierReturnScan receiptId={receiptId} warehouseId={issueWarehouseId} />
+          </main>
+        </div>
+      </PageTransition>
+    );
+  }
+
   const sourceLabel = warehouses.find(w => w.id === sourceWarehouseId)?.name ?? "";
   const targetLabel = resolvedKind !== "external"
     ? (locations.find(l => l.id === targetLocationId)?.name ?? "")
@@ -830,7 +875,7 @@ const CreateReceipt = () => {
     <PageTransition>
       <div className="min-h-screen bg-background flex">
         {!scanning && <Sidebar />}
-        <main className="flex-1 p-6">
+        <main className="flex-1 min-w-0 p-4 md:p-6">
           <div className={scanning ? "h-full space-y-4" : "max-w-3xl mx-auto space-y-6"}>
             {!scanning && (
               <Button variant="ghost" onClick={() => navigate(`/receipts${warehouseQuery}`)}>

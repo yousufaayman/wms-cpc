@@ -21,8 +21,10 @@ import { Combobox } from "@/components/Combobox";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useWarehouse } from "@/hooks/useWarehouse";
+import AccessoryDeliveryLines, { DeliveryFlagBadges } from "@/components/accessory-items/AccessoryDeliveryLines";
 import {
-  expectedDeliveryApi,
+  expectedDeliveryApi, isLineHasPacksError,
   clientApi, materialApi, colorApi, clientFabricCodeApi,
   type ExpectedDelivery, type ExpectedDeliveryItem, type ExpectedDeliveryStatus,
   type ExpectedDeliveryItemCreate,
@@ -155,6 +157,9 @@ export default function ExpectedDeliveryDetail() {
   const { t } = useTranslation();
   useLanguage();
   const { isAdmin, can } = useCurrentUser();
+  // Accessory warehouses list accessory items instead of fabric (item 15).
+  const { warehouse } = useWarehouse();
+  const isAccessory = warehouse?.type === "Accessory";
 
   const [delivery, setDelivery] = useState<ExpectedDelivery | null>(null);
   const [clients, setClients] = useState<Client[]>([]);
@@ -300,8 +305,8 @@ export default function ExpectedDeliveryDetail() {
       setDeleteItemId(null);
       loadDelivery();
       toast.success(t("itemRemoved"));
-    } catch {
-      toast.error(t("failedToDeleteItem"));
+    } catch (e) {
+      toast.error(isLineHasPacksError(e) ? t("accLineHasPacks") : t("failedToDeleteItem"));
     } finally {
       setDeletingItem(false);
     }
@@ -357,7 +362,7 @@ export default function ExpectedDeliveryDetail() {
     return (
       <div className="flex min-h-screen bg-background">
         <Sidebar />
-        <main className="flex-1 flex items-center justify-center">
+        <main className="flex-1 min-w-0 flex items-center justify-center">
           <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
         </main>
       </div>
@@ -368,7 +373,7 @@ export default function ExpectedDeliveryDetail() {
     return (
       <div className="flex min-h-screen bg-background">
         <Sidebar />
-        <main className="flex-1 p-6">
+        <main className="flex-1 min-w-0 p-4 md:p-6">
           <p className="text-muted-foreground">{t("deliveryNotFound")}</p>
         </main>
       </div>
@@ -383,7 +388,7 @@ export default function ExpectedDeliveryDetail() {
         <Sidebar />
         {/* min-w-0 lets the items table scroll inside its own overflow wrapper
             instead of stretching the page past the viewport */}
-        <main className="flex-1 min-w-0 p-6 space-y-6">
+        <main className="flex-1 min-w-0 p-4 md:p-6 space-y-6">
 
           {/* Back + title */}
           <div className="flex items-center gap-3">
@@ -417,7 +422,10 @@ export default function ExpectedDeliveryDetail() {
                   )}
                 </div>
                 <div className="flex flex-col items-end gap-2 shrink-0">
-                  <StatusBadge status={delivery.status} label={statusLabel[delivery.status]} />
+                  <div className="flex items-center gap-1 flex-wrap justify-end">
+                    <DeliveryFlagBadges delivery={delivery} />
+                    <StatusBadge status={delivery.status} label={statusLabel[delivery.status]} />
+                  </div>
                   {/* Status action buttons */}
                   {can('manage_expected_deliveries') && delivery.status !== "cancelled" && delivery.status !== "received" && (
                     <div className="flex gap-2 flex-wrap justify-end">
@@ -467,6 +475,14 @@ export default function ExpectedDeliveryDetail() {
           </Card>
 
           {/* Items section */}
+          {isAccessory ? (
+            <AccessoryDeliveryLines
+              delivery={delivery}
+              canEdit={canEdit}
+              onChanged={loadDelivery}
+              onDelete={setDeleteItemId}
+            />
+          ) : (
           <Card>
             <CardHeader className="pb-3">
               <div className="flex items-center justify-between">
@@ -576,6 +592,7 @@ export default function ExpectedDeliveryDetail() {
               )}
             </CardContent>
           </Card>
+          )}
         </main>
       </div>
 

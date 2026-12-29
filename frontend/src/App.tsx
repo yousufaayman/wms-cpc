@@ -17,6 +17,13 @@ import { LanguageProvider } from "./contexts/LanguageContext";
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const ManageWarehouseRacks = lazy(() => import("./pages/ManageWarehouseRacks"));
 const ManageLogicalLocations = lazy(() => import("./pages/ManageLogicalLocations"));
+const AccessorySetup = lazy(() => import("./pages/AccessorySetup"));
+const AccessoryItems = lazy(() => import("./pages/AccessoryItems"));
+const AccessoryInventory = lazy(() => import("./pages/AccessoryInventory"));
+const ReceivePacks = lazy(() => import("./pages/ReceivePacks"));
+const PackOperations = lazy(() => import("./pages/PackOperations"));
+const ReturnableTools = lazy(() => import("./pages/ReturnableTools"));
+const AssignToRack = lazy(() => import("./pages/AssignToRack"));
 const Receipts = lazy(() => import("./pages/Receipts"));
 const ReceiptDetail = lazy(() => import("./pages/ReceiptDetail"));
 const CreateReceipt = lazy(() => import("./pages/CreateReceipt"));
@@ -28,6 +35,9 @@ const ExpectedDeliveryDetail = lazy(() => import("./pages/ExpectedDeliveryDetail
 const MaterialRequests = lazy(() => import("./pages/MaterialRequests"));
 const Analytics = lazy(() => import("./pages/Analytics"));
 const UserManagement = lazy(() => import("./pages/UserManagement"));
+const WarehouseManagement = lazy(() => import("./pages/WarehouseManagement"));
+const NeedleExchange = lazy(() => import("./pages/NeedleExchange"));
+const StockCount = lazy(() => import("./pages/StockCount"));
 
 const queryClient = new QueryClient();
 
@@ -67,6 +77,20 @@ const App = () => (
                     <RequireModule module="warehouse_racks">
                       <Suspense fallback={<LoadingSpinner message="Loading Manage Racks..." />}>
                         <ManageWarehouseRacks />
+                      </Suspense>
+                    </RequireModule>
+                  </RequirePermission>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/accessory-setup"
+              element={
+                <ProtectedRoute>
+                  <RequirePermission permission="manage_accessory_items">
+                    <RequireModule module="accessory_items">
+                      <Suspense fallback={<LoadingSpinner message="Loading..." />}>
+                        <AccessorySetup />
                       </Suspense>
                     </RequireModule>
                   </RequirePermission>
@@ -235,6 +259,145 @@ const App = () => (
                     <Suspense fallback={<LoadingSpinner message="Loading User Management..." />}>
                       <UserManagement />
                     </Suspense>
+                  </RequirePermission>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/warehouse-management"
+              element={
+                <ProtectedRoute>
+                  <RequirePermission adminOnly>
+                    <Suspense fallback={<LoadingSpinner />}>
+                      <WarehouseManagement />
+                    </Suspense>
+                  </RequirePermission>
+                </ProtectedRoute>
+              }
+            />
+            {/* Accessory warehouse: Accessory Inventory (item 14); placeholders until items 17 and 29 build theirs */}
+            <Route
+              path="/accessory-inventory"
+              element={
+                <ProtectedRoute>
+                  <RequirePermission anyRole>
+                    <RequireModule module="accessory_inventory">
+                      <Suspense fallback={<LoadingSpinner message="Loading..." />}>
+                        <AccessoryInventory />
+                      </Suspense>
+                    </RequireModule>
+                  </RequirePermission>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/receive-packs"
+              element={
+                <ProtectedRoute>
+                  <RequirePermission permission="receive_accessories">
+                    <RequireModule module="receive_packs">
+                      <Suspense fallback={<LoadingSpinner message="Loading..." />}>
+                        <ReceivePacks />
+                      </Suspense>
+                    </RequireModule>
+                  </RequirePermission>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/assign-to-rack"
+              element={
+                <ProtectedRoute>
+                  <RequirePermission permission="assign_racks">
+                    <RequireModule module="rack_assignment">
+                      <Suspense fallback={<LoadingSpinner message="Loading..." />}>
+                        <AssignToRack />
+                      </Suspense>
+                    </RequireModule>
+                  </RequirePermission>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/returnable-tools"
+              element={
+                <ProtectedRoute>
+                  <RequirePermission anyRole>
+                    <RequireModule module="returnable_tools">
+                      <Suspense fallback={<LoadingSpinner message="Loading..." />}>
+                        <ReturnableTools />
+                      </Suspense>
+                    </RequireModule>
+                  </RequirePermission>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/pack-operations"
+              element={
+                <ProtectedRoute>
+                  <RequirePermission permission="issue_accessories">
+                    <RequireModule module="pack_operations">
+                      <Suspense fallback={<LoadingSpinner message="Loading..." />}>
+                        <PackOperations />
+                      </Suspense>
+                    </RequireModule>
+                  </RequirePermission>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/accessory-items"
+              element={
+                <ProtectedRoute>
+                  <RequirePermission anyRole>
+                    <RequireModule module="accessory_items">
+                      <Suspense fallback={<LoadingSpinner message="Loading..." />}>
+                        <AccessoryItems />
+                      </Suspense>
+                    </RequireModule>
+                  </RequirePermission>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/needle-exchange"
+              element={
+                <ProtectedRoute>
+                  <RequirePermission anyRole>
+                    <RequireModule module="needle_exchange">
+                      <Suspense fallback={<LoadingSpinner message="Loading..." />}>
+                        <NeedleExchange />
+                      </Suspense>
+                    </RequireModule>
+                  </RequirePermission>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/stock-count"
+              element={
+                <ProtectedRoute>
+                  <RequirePermission permission="count_stock">
+                    <RequireModule module="stock_count">
+                      <Suspense fallback={<LoadingSpinner message="Loading..." />}>
+                        <StockCount />
+                      </Suspense>
+                    </RequireModule>
+                  </RequirePermission>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/stock-count/:countId"
+              element={
+                <ProtectedRoute>
+                  <RequirePermission permission="count_stock">
+                    <RequireModule module="stock_count">
+                      <Suspense fallback={<LoadingSpinner message="Loading..." />}>
+                        <StockCount />
+                      </Suspense>
+                    </RequireModule>
                   </RequirePermission>
                 </ProtectedRoute>
               }

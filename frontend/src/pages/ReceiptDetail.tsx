@@ -5,11 +5,15 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
-import { ArrowLeft, FileText, Calendar, User, Loader2, CheckCircle, XCircle, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, FileText, Calendar, User, Loader2, CheckCircle, XCircle, Plus, Trash2, AlertTriangle } from "lucide-react";
 import PageTransition from "@/components/PageTransition";
 import Sidebar from "@/components/Sidebar";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { IssueLinesTable } from "@/components/accessory-issue/AccessoryIssueScan";
+import { accessoryReceiptItemApi, type AccessoryReceiptItem } from "@/lib/api";
+import { Input } from "@/components/ui/input";
+import { toast } from "sonner";
 import LanguageToggle from "@/components/LanguageToggle";
 import {
   supplierReceiptApi, type SupplierReceipt,
@@ -190,6 +194,9 @@ const ReceiptDetail = () => {
   const [rollDetails, setRollDetails] = useState<Map<number, FabricRollDetail>>(new Map());
   const [undyedRollDetails, setUndyedRollDetails] = useState<Map<number, UndyedFabricRollDetail>>(new Map());
   const [itemsLoading, setItemsLoading] = useState(false);
+  // Accessory issues (item 20): pack lines instead of rolls
+  const [isAccessory, setIsAccessory] = useState(false);
+  const [accLines, setAccLines] = useState<AccessoryReceiptItem[]>([]);
 
   async function loadItems(receiptId: number) {
     if (!kind) return;
@@ -218,7 +225,10 @@ const ReceiptDetail = () => {
       setLogicalLocations(lls);
       const data = await fetchReceiptByKind(kind, rid);
       setReceipt(data);
-      await loadItems(rid);
+      const accessory = ws.find(w => w.id === data.source_warehouse_id)?.type === "Accessory";
+      setIsAccessory(accessory);
+      if (accessory) setAccLines(await accessoryReceiptItemApi.list(kind, rid));
+      else await loadItems(rid);
     } catch (e) {
       setError(e instanceof Error ? e.message : t("failedToLoadReceipt"));
     } finally {
@@ -231,6 +241,7 @@ const ReceiptDetail = () => {
   async function handleAction(op: () => Promise<unknown>) {
     setActionLoading(true);
     try { await op(); loadReceipt(); }
+    catch (e) { toast.error((e as Error).message); }
     finally { setActionLoading(false); }
   }
 
@@ -283,7 +294,7 @@ const ReceiptDetail = () => {
       <PageTransition>
         <div className="min-h-screen bg-background flex">
           <Sidebar />
-          <main className="flex-1 p-8 flex items-center justify-center">
+          <main className="flex-1 min-w-0 p-4 md:p-8 flex items-center justify-center">
             <div className="text-center">
               <FileText className="h-16 w-16 text-muted-foreground mx-auto mb-4" />
               <h1 className="text-2xl font-bold mb-2">{t("receiptNotFound")}</h1>
@@ -302,6 +313,11 @@ const ReceiptDetail = () => {
   const internalReceipt = kind === "internal" ? (receipt as InternalReceipt) : null;
   const supplierReceipt = kind === "supplier" ? (receipt as SupplierReceipt) : null;
   const externalReceipt = kind === "external" ? (receipt as ExternalReceipt) : null;
+  // Accessory supplier return (item 22): closing sends it (stock leaves);
+  // once sent it can't be reopened or deleted, only reversed by an admin.
+  const accReturn = isAccessory && kind === "supplier";
+  const accSent = accReturn && accLines.some((l) => l.posted);
+  const accReversed = accReturn && accLines.some((l) => l.reversed);
 
   return (
     <PageTransition>
@@ -348,6 +364,12 @@ const ReceiptDetail = () => {
                       <span className="font-medium">
                         {locationName((supplierReceipt ?? internalReceipt)!.target_logical_location_id)}
                       </span>
+                    </div>
+                  )}
+                  {internalReceipt?.job_order_number && (
+                    <div className="flex items-center gap-2">
+                      <span className="text-muted-foreground text-sm">{t("accIssueJobOrder")}</span>
+                      <span className="font-medium">{internalReceipt.job_order_number}</span>
                     </div>
                   )}
                   {externalReceipt && (
@@ -409,27 +431,67 @@ const ReceiptDetail = () => {
               </CardContent>
             </Card>
 
+            {/* Accessory issue with over-issued lines (D-2): highlighted */}
+            {(internalReceipt?.over_issue_count ?? 0) > 0 && (
+              <div className="flex items-center gap-2 rounded-md border border-red-300 bg-red-50 dark:bg-red-950/30 px-4 py-2 text-sm text-red-800 dark:text-red-300">
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+                {t("accReqOver")}: {internalReceipt!.over_issue_count}
+              </div>
+            )}
+
             {/* Actions — no header, one row */}
             <div className="flex flex-wrap items-center gap-2 px-1">
-              {internalReceipt && internalReceipt.status === "issued" && can('confirm_receipts') && (
-                <Button onClick={() => handleAction(() => internalReceiptApi.confirm(receipt.id))} disabled={actionLoading}>
+              {internalReceipt && internalReceipt.status === "issued"
+                && can(isAccessory ? 'confirm_accessory_receipts' : 'confirm_receipts') && (
+                <Button
+                  onClick={() => handleAction(() => internalReceiptApi.confirm(receipt.id))}
+                  disabled={actionLoading || (isAccessory && accLines.length === 0)}
+                  title={isAccessory && accLines.length === 0 ? t("accIssueNoLines") : undefined}
+                >
                   {actionLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4 mr-2" />}
                   {t("confirmReceipt")}
                 </Button>
               )}
-              {receipt.closed && isAdmin && (
+              {receipt.closed && isAdmin && !accSent && (
                 <Button variant="outline" onClick={() => handleAction(() => openReceiptByKind(kind, receipt.id))} disabled={actionLoading}>
                   {actionLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4 mr-2" />}
                   {t("reopenReceipt")}
                 </Button>
               )}
-              {!receipt.closed && can('create_receipts') && (
+              {accReturn && !receipt.closed && can('confirm_accessory_receipts') && (
+                <AlertDialog>
+                  <AlertDialogTrigger asChild>
+                    <Button disabled={actionLoading || accLines.length === 0}
+                      title={accLines.length === 0 ? t("accIssueNoLines") : undefined}>
+                      {actionLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4 mr-2 rtl:mr-0 rtl:ml-2" />}
+                      {t("accSrSend")}
+                    </Button>
+                  </AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>{t("accSrSend")}</AlertDialogTitle>
+                      <AlertDialogDescription>{t("accSrSendDesc")}</AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>
+                      <AlertDialogAction onClick={() => handleAction(() => closeReceiptByKind(kind, receipt.id))}>
+                        {t("accSrSend")}
+                      </AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+              )}
+              {accSent && !accReversed && isAdmin && (
+                <ReverseReturnButton busy={actionLoading}
+                  onReverse={(reason) => handleAction(() => supplierReceiptApi.reverse(receipt.id, reason))} />
+              )}
+              {!accReturn && !receipt.closed && can('create_receipts') && (
                 <Button variant="destructive" onClick={() => handleAction(() => closeReceiptByKind(kind, receipt.id))} disabled={actionLoading}>
                   {actionLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <XCircle className="h-4 w-4 mr-2" />}
                   {t("closeReceipt")}
                 </Button>
               )}
-              {can('delete_receipts') && (
+              {can('delete_receipts') && !accSent && (
                 <AlertDialog>
                   <AlertDialogTrigger asChild>
                     <Button variant="outline" disabled={actionLoading}>
@@ -468,7 +530,8 @@ const ReceiptDetail = () => {
               <CardHeader>
                 <div className="flex items-center justify-between">
                   <CardTitle>{t("receiptItems")}</CardTitle>
-                  {!receipt.closed && can('create_receipts') && (
+                  {!receipt.closed && can('create_receipts')
+                    && (!isAccessory || (can('issue_accessories') && (internalReceipt?.status === "issued" || accReturn))) && (
                     <Button
                       size="sm"
                       onClick={() =>
@@ -481,14 +544,26 @@ const ReceiptDetail = () => {
                 </div>
               </CardHeader>
               <CardContent>
-                <ItemsContent
-                  itemsLoading={itemsLoading}
-                  fabricGroups={fabricGroups}
-                  fabricSummaries={fabricSummaries}
-                  grandLength={grandLength}
-                  grandWeight={grandWeight}
-                  t={t}
-                />
+                {isAccessory ? (
+                  <div className="space-y-2">
+                    {internalReceipt?.status === "issued" && (
+                      <p className="text-sm text-muted-foreground">{t("accIssueNotPosted")}</p>
+                    )}
+                    {accReturn && !receipt.closed && (
+                      <p className="text-sm text-muted-foreground">{t("accSrNotSent")}</p>
+                    )}
+                    <IssueLinesTable lines={accLines} />
+                  </div>
+                ) : (
+                  <ItemsContent
+                    itemsLoading={itemsLoading}
+                    fabricGroups={fabricGroups}
+                    fabricSummaries={fabricSummaries}
+                    grandLength={grandLength}
+                    grandWeight={grandWeight}
+                    t={t}
+                  />
+                )}
               </CardContent>
             </Card>
 
@@ -498,5 +573,29 @@ const ReceiptDetail = () => {
     </PageTransition>
   );
 };
+
+/** Admin (item 22): reverse a sent accessory supplier return, with a reason. */
+function ReverseReturnButton({ busy, onReverse }: Readonly<{ busy: boolean; onReverse: (reason: string) => void }>) {
+  const { t } = useTranslation();
+  const [reason, setReason] = useState("");
+  return (
+    <AlertDialog onOpenChange={(open) => { if (!open) setReason(""); }}>
+      <AlertDialogTrigger asChild>
+        <Button variant="outline" disabled={busy}>{t("opsReverse")}</Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{t("opsReverseTitle")}</AlertDialogTitle>
+          <AlertDialogDescription>{t("opsReverseHint")}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <Input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} placeholder={t("opsReasonRequired")} />
+        <AlertDialogFooter>
+          <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>
+          <AlertDialogAction disabled={!reason.trim()} onClick={() => onReverse(reason.trim())}>{t("opsReverse")}</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
 
 export default ReceiptDetail;

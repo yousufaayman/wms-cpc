@@ -7,7 +7,7 @@ from backend.core.authz import PERM_INGEST_FABRIC, PERM_ANALYTICS
 from backend.crud import undyed_fabric_rolls as crud_rolls
 from backend.schemas import UndyedFabricRoll, UndyedFabricRollCreate, UndyedFabricRollUpdate, UndyedClientInventoryGroup, UndyedFabricRollDetail, UndyedRollFlowEntry
 
-from backend.core.warehouse_modules import ensure_rack_module
+from backend.core.warehouse_modules import roll_warehouse
 
 router = APIRouter()
 
@@ -63,7 +63,7 @@ def get_undyed_fabric_roll(roll_id: int, db: Session = Depends(get_db)):
 @router.post("/", response_model=UndyedFabricRoll, status_code=status.HTTP_201_CREATED)
 def create_undyed_fabric_roll(roll: UndyedFabricRollCreate, db: Session = Depends(get_db), current_user: models.User = _REQUIRE_INGEST):
     """Create a new undyed fabric roll, recording who ingested it."""
-    ensure_rack_module(db, roll.rack_id, "fabric_rolls")
+    roll.warehouse_id = roll_warehouse(db, roll.warehouse_id, roll.rack_id)
     return crud_rolls.create_undyed_fabric_roll(db, roll, ingested_by=current_user.id)
 
 
@@ -71,7 +71,11 @@ def create_undyed_fabric_roll(roll: UndyedFabricRollCreate, db: Session = Depend
 def update_undyed_fabric_roll(roll_id: int, roll: UndyedFabricRollUpdate, db: Session = Depends(get_db), current_user: models.User = _REQUIRE_INGEST):
     """Update an undyed fabric roll."""
     if roll.rack_id is not None:
-        ensure_rack_module(db, roll.rack_id, "fabric_rolls")
+        # A new rack must be in the roll's warehouse (item 31).
+        current = crud_rolls.get_undyed_fabric_roll(db, roll_id)
+        if not current:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_NOT_FOUND)
+        current.warehouse_id = roll_warehouse(db, current.warehouse_id, roll.rack_id)
     updated = crud_rolls.update_undyed_fabric_roll(db, roll_id, roll)
     if not updated:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_NOT_FOUND)

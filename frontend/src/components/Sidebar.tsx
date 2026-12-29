@@ -1,6 +1,6 @@
 import { useNavigate, useLocation } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { ArrowLeft, LogOut, Warehouse as WarehouseIcon, Layout, BarChart3, ChevronLeft, ChevronRight, FileText, Scissors, Layers, PackageOpen, ClipboardList, TrendingUp, MapPin, type LucideIcon } from "lucide-react";
+import { ArrowLeft, LogOut, Warehouse as WarehouseIcon, Layout, BarChart3, ChevronLeft, ChevronRight, FileText, Scissors, Layers, PackageOpen, ClipboardList, TrendingUp, MapPin, Boxes, PackagePlus, Split, Tags, Syringe, Ruler, Wrench, ScanLine, ClipboardCheck, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import LanguageToggle from "./LanguageToggle";
 import { useTranslation } from "@/hooks/useTranslation";
@@ -27,15 +27,24 @@ interface NavItem {
 const MAIN_NAV: NavItem[] = [
   { path: "/dashboard", module: "dashboard", permission: "operations", label: "dashboard", icon: BarChart3, exact: true },
   { path: "/fabric-inventory", module: "fabric_inventory", label: "fabricInventory", icon: Layers, exact: true },
+  { path: "/accessory-inventory", module: "accessory_inventory", label: "accessoryInventory", icon: Boxes, exact: true },
+  { path: "/receive-packs", module: "receive_packs", permission: "receive_accessories", label: "receivePacks", icon: PackagePlus, exact: true },
+  { path: "/assign-to-rack", module: "rack_assignment", permission: "assign_racks", label: "assignToRack", icon: ScanLine, exact: true },
+  { path: "/pack-operations", module: "pack_operations", permission: "issue_accessories", label: "packOps", icon: Split, exact: true },
+  { path: "/accessory-items", module: "accessory_items", label: "accessoryItems", icon: Tags, exact: true },
+  { path: "/returnable-tools", module: "returnable_tools", label: "returnableTools", icon: Wrench, exact: true },
   { path: "/receipts", module: "receipts", label: "receipts", icon: FileText },
   { path: "/expected-deliveries", module: "expected_deliveries", permission: "operations", label: "expectedDeliveries", icon: PackageOpen },
   { path: "/material-requests", module: "material_requests", permission: "operations", label: "materialRequests", icon: ClipboardList },
   { path: "/fabric-rolls", module: "fabric_rolls", permission: "ingest_fabric", label: "dyedFabricRolls", icon: Scissors, exact: true },
   { path: "/undyed-fabric-rolls", module: "fabric_rolls", permission: "ingest_fabric", label: "undyedFabricRolls", icon: Scissors, exact: true },
+  { path: "/needle-exchange", module: "needle_exchange", label: "needleExchange", icon: Syringe, exact: true },
+  { path: "/stock-count", module: "stock_count", permission: "count_stock", label: "stockCount", icon: ClipboardCheck },
 ];
 
 const ADMIN_NAV: NavItem[] = [
   { path: "/manage-racks", module: "warehouse_racks", permission: "warehouse_racks", label: "manageWarehouseRacks", icon: Layout, exact: true },
+  { path: "/accessory-setup", module: "accessory_items", permission: "manage_accessory_items", label: "unitsAndCategories", icon: Ruler, exact: true },
   { path: "/manage-logical-locations", module: "logical_locations", permission: "logical_locations", label: "manageLogicalLocations", icon: MapPin, exact: true },
   { path: "/analytics", module: "analytics", permission: "analytics", label: "analytics", icon: TrendingUp, exact: true },
 ];

@@ -20,8 +20,12 @@ export type WarehouseModule =
   | "analytics"
   | "accessory_inventory"
   | "receive_packs"
+  | "pack_operations"
   | "accessory_items"
-  | "needle_exchange";
+  | "returnable_tools"
+  | "rack_assignment"
+  | "needle_exchange"
+  | "stock_count";
 
 type Feature = keyof Features;
 
@@ -35,23 +39,29 @@ export const WAREHOUSE_MODULES: Record<WarehouseType, Partial<Record<WarehouseMo
     expected_deliveries: null,
     material_requests: null,
     fabric_rolls: null,
+    rack_assignment: null,
     warehouse_racks: null,
     logical_locations: null,
     analytics: null,
   },
   // Behind FEATURE_ACCESSORIES, except the set-up pages so the warehouse can
-  // be prepared in advance. Accessory analytics arrives in item 26.
+  // be prepared in advance. Analytics shows the accessory reports there (item 26).
   Accessory: {
     dashboard: null,
     accessory_inventory: "accessories",
     receive_packs: "accessories",
+    pack_operations: "accessories",
     accessory_items: "accessories",
+    returnable_tools: "accessories",
+    rack_assignment: "accessories",
     needle_exchange: "needles",
+    stock_count: "accessories", // item 36 (Fabric rolls: item 41)
     receipts: "accessories",
     expected_deliveries: "accessories",
     material_requests: "accessories",
     warehouse_racks: null,
     logical_locations: null,
+    analytics: "accessories",
   },
   // RMG is out of scope for now: set-up pages only.
   RMG: {
