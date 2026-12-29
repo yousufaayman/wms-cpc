@@ -7,7 +7,8 @@ export {
   type Warehouse,
   type WarehouseType,
   type WarehouseCreate,
-  type WarehouseUpdate
+  type WarehouseUpdate,
+  type WarehouseAdminRow,
 } from './warehouses';
 
 // Export warehouse rack types and API

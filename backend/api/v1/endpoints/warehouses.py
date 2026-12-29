@@ -30,6 +30,14 @@ def read_warehouses(
     """
     return warehouse_service.list_warehouses(db, skip=skip, limit=limit)
 
+@router.get("/manage", response_model=List[schemas.WarehouseAdminRow])
+def manage_warehouses(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_active_superuser),
+) -> List[dict]:
+    """Admin: every warehouse with its racks and what uses it."""
+    return warehouse_service.admin_list(db)
+
 @router.get("/{warehouse_id}", response_model=schemas.Warehouse)
 def read_warehouse(
     *,

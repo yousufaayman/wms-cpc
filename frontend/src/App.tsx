@@ -35,6 +35,7 @@ const ExpectedDeliveryDetail = lazy(() => import("./pages/ExpectedDeliveryDetail
 const MaterialRequests = lazy(() => import("./pages/MaterialRequests"));
 const Analytics = lazy(() => import("./pages/Analytics"));
 const UserManagement = lazy(() => import("./pages/UserManagement"));
+const WarehouseManagement = lazy(() => import("./pages/WarehouseManagement"));
 const NeedleExchange = lazy(() => import("./pages/NeedleExchange"));
 const StockCount = lazy(() => import("./pages/StockCount"));
 
@@ -257,6 +258,18 @@ const App = () => (
                   <RequirePermission adminOnly>
                     <Suspense fallback={<LoadingSpinner message="Loading User Management..." />}>
                       <UserManagement />
+                    </Suspense>
+                  </RequirePermission>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/warehouse-management"
+              element={
+                <ProtectedRoute>
+                  <RequirePermission adminOnly>
+                    <Suspense fallback={<LoadingSpinner />}>
+                      <WarehouseManagement />
                     </Suspense>
                   </RequirePermission>
                 </ProtectedRoute>
