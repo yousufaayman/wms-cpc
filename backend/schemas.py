@@ -97,6 +97,14 @@ class WarehouseInDB(WarehouseBase):
 class Warehouse(WarehouseInDB):
     pass
 
+
+class WarehouseAdminRow(WarehouseInDB):
+    """Management page: a warehouse with what uses it. `usage` = kind -> rows
+    (racks, dyed_rolls, packs, ...); in use = it can't be deleted or change type."""
+    racks: int
+    usage: Dict[str, int]
+    in_use: bool
+
 # Warehouse Rack schemas
 class WarehouseRackBase(BaseModel):
     warehouse_id: int

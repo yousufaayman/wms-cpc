@@ -14,6 +14,14 @@ export interface WarehouseCreate {
   type: WarehouseType;
 }
 
+/** Management page: a warehouse with what uses it. `usage` = kind -> rows
+    (racks, dyed_rolls, packs, ...). In use = can't be deleted or change type. */
+export interface WarehouseAdminRow extends Warehouse {
+  racks: number;
+  usage: Record<string, number>;
+  in_use: boolean;
+}
+
 export interface WarehouseUpdate {
   name?: string;
   type?: WarehouseType;
@@ -26,4 +34,6 @@ export const warehouseApi = {
   create: (warehouse: WarehouseCreate) => api.request<Warehouse>("/warehouses", "POST", warehouse),
   update: (id: number, warehouse: WarehouseUpdate) => api.request<Warehouse>(`/warehouses/${id}`, "PUT", warehouse),
   delete: (id: number) => api.request<Warehouse>(`/warehouses/${id}`, "DELETE"),
+  /** Admin: every warehouse with its racks and what uses it. */
+  manage: () => api.request<WarehouseAdminRow[]>("/warehouses/manage"),
 };
