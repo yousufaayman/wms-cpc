@@ -857,6 +857,20 @@ export const translations = {
     needleExchangeComingSoon: "Needles given to and returned from production lines will be recorded here.",
     productionLineType: "Production line",
 
+    // RMG warehouse pages (sidebar + placeholders until each page is built)
+    rmgInventory: "RMG Inventory",
+    rmgInventoryComingSoon: "Cartons and pieces in stock",
+    cartonVerification: "Carton Verification",
+    cartonVerificationComingSoon: "Scan and check cartons coming from packing",
+    cartonOperations: "Carton Operations",
+    cartonOperationsComingSoon: "Pull, return, re-box and regrade cartons",
+    shipments: "Shipments",
+    shipmentsComingSoon: "Check cartons against the shipment plan",
+    companyStock: "Company Stock",
+    companyStockComingSoon: "Cartons owned by Cotton Plus",
+    rmgData: "RMG Data",
+    rmgDataComingSoon: "UPCs, pack ratios and Excel imports",
+
     // Units & Categories page (item 7)
     unitsAndCategories: "Units & Categories",
     unitsAndCategoriesDesc: "Units of measure, unit conversions and trim categories used by accessory items. Codes can't be changed after they are created; switch a unit or category off instead of deleting it.",
@@ -2366,6 +2380,20 @@ export const translations = {
     pageComingSoonTitle: "قريبًا",
     needleExchangeComingSoon: "سيتم هنا تسجيل الإبر المصروفة لخطوط الإنتاج والمرتجعة منها.",
     productionLineType: "خط إنتاج",
+
+    // صفحات مخزن الملابس الجاهزة
+    rmgInventory: "مخزون الملابس الجاهزة",
+    rmgInventoryComingSoon: "الكراتين والقطع الموجودة في المخزن",
+    cartonVerification: "مراجعة الكراتين",
+    cartonVerificationComingSoon: "مسح ومراجعة الكراتين القادمة من التعبئة",
+    cartonOperations: "عمليات الكراتين",
+    cartonOperationsComingSoon: "سحب وإرجاع وإعادة تعبئة وتغيير درجة الكراتين",
+    shipments: "الشحنات",
+    shipmentsComingSoon: "مراجعة الكراتين على خطة الشحن",
+    companyStock: "مخزون الشركة",
+    companyStockComingSoon: "الكراتين المملوكة لكوتون بلس",
+    rmgData: "بيانات الملابس الجاهزة",
+    rmgDataComingSoon: "أكواد UPC ونسب التعبئة والاستيراد من إكسل",
 
     // صفحة الوحدات والفئات (البند 7)
     unitsAndCategories: "الوحدات والفئات",

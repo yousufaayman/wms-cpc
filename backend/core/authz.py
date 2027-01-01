@@ -94,6 +94,27 @@ PERM_ADJUST_ACCESSORIES = "adjust_accessories"
 PERM_COUNT_STOCK = "count_stock"
 PERM_MANAGE_STOCK_COUNTS = "manage_stock_counts"
 
+# RMG warehouse (development_DOCs/RMG/CONTEXT.md, section 5). Viewing RMG
+# Inventory, Shipments and Company Stock needs no permission. Putting cartons
+# on racks = assign_racks. Reversals are admin-only (ensure_admin).
+#   verify_cartons    run the verification station
+#   pull_cartons      take pieces out (AQL, samples) and return them
+#   ship_out          scan cartons at loading, against the shipment plan
+#   resolve_holds     recount a held carton, or send it back to packing
+#   manage_rmg_stock  re-box, regrade, reallocate, release to company stock,
+#                     create company cartons
+#   manage_rmg_data   UPCs, pack ratios, packing lists, and the Excel imports
+#                     that stand in for the PLM
+#   adjust_rmg        adjustments, write-offs, contents corrections, opening
+#                     balance (admin only)
+PERM_VERIFY_CARTONS = "verify_cartons"
+PERM_PULL_CARTONS = "pull_cartons"
+PERM_SHIP_OUT = "ship_out"
+PERM_RESOLVE_HOLDS = "resolve_holds"
+PERM_MANAGE_RMG_STOCK = "manage_rmg_stock"
+PERM_MANAGE_RMG_DATA = "manage_rmg_data"
+PERM_ADJUST_RMG = "adjust_rmg"
+
 ROLE_PERMISSIONS = {
     ROLE_W_MANAGER: {
         PERM_CREATE_RECEIPTS,
@@ -112,6 +133,12 @@ ROLE_PERMISSIONS = {
         PERM_NEEDLE_SETUP,
         PERM_COUNT_STOCK,
         PERM_MANAGE_STOCK_COUNTS,
+        PERM_VERIFY_CARTONS,
+        PERM_PULL_CARTONS,
+        PERM_SHIP_OUT,
+        PERM_RESOLVE_HOLDS,
+        PERM_MANAGE_RMG_STOCK,
+        PERM_MANAGE_RMG_DATA,
     },
     ROLE_W_WORKER: {
         PERM_CREATE_RECEIPTS,
@@ -122,12 +149,16 @@ ROLE_PERMISSIONS = {
         PERM_ISSUE_ACCESSORIES,
         PERM_NEEDLE_EXCHANGE,
         PERM_COUNT_STOCK,
+        PERM_VERIFY_CARTONS,
+        PERM_PULL_CARTONS,
+        PERM_SHIP_OUT,
     },
     ROLE_GEN_OPS: {
         PERM_MANAGE_EXPECTED_DELIVERIES,
         PERM_LOGICAL_LOCATIONS,
         PERM_ANALYTICS,
         PERM_OPERATIONS,
+        PERM_MANAGE_RMG_DATA,
     },
     ROLE_VIEWER: {
         PERM_ANALYTICS,

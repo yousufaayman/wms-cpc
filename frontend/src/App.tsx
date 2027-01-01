@@ -38,6 +38,7 @@ const UserManagement = lazy(() => import("./pages/UserManagement"));
 const WarehouseManagement = lazy(() => import("./pages/WarehouseManagement"));
 const NeedleExchange = lazy(() => import("./pages/NeedleExchange"));
 const StockCount = lazy(() => import("./pages/StockCount"));
+const ComingSoon = lazy(() => import("./pages/ComingSoon"));
 
 const queryClient = new QueryClient();
 
@@ -396,6 +397,91 @@ const App = () => (
                     <RequireModule module="stock_count">
                       <Suspense fallback={<LoadingSpinner message="Loading..." />}>
                         <StockCount />
+                      </Suspense>
+                    </RequireModule>
+                  </RequirePermission>
+                </ProtectedRoute>
+              }
+            />
+            {/* RMG warehouse: placeholders until their work items build the pages */}
+            <Route
+              path="/rmg-inventory"
+              element={
+                <ProtectedRoute>
+                  <RequirePermission anyRole>
+                    <RequireModule module="rmg_inventory">
+                      <Suspense fallback={<LoadingSpinner message="Loading..." />}>
+                        <ComingSoon title="rmgInventory" description="rmgInventoryComingSoon" />
+                      </Suspense>
+                    </RequireModule>
+                  </RequirePermission>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/carton-verification"
+              element={
+                <ProtectedRoute>
+                  <RequirePermission permission="verify_cartons">
+                    <RequireModule module="carton_verification">
+                      <Suspense fallback={<LoadingSpinner message="Loading..." />}>
+                        <ComingSoon title="cartonVerification" description="cartonVerificationComingSoon" />
+                      </Suspense>
+                    </RequireModule>
+                  </RequirePermission>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/carton-operations"
+              element={
+                <ProtectedRoute>
+                  <RequirePermission permission="pull_cartons">
+                    <RequireModule module="carton_operations">
+                      <Suspense fallback={<LoadingSpinner message="Loading..." />}>
+                        <ComingSoon title="cartonOperations" description="cartonOperationsComingSoon" />
+                      </Suspense>
+                    </RequireModule>
+                  </RequirePermission>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/shipments"
+              element={
+                <ProtectedRoute>
+                  <RequirePermission anyRole>
+                    <RequireModule module="shipments">
+                      <Suspense fallback={<LoadingSpinner message="Loading..." />}>
+                        <ComingSoon title="shipments" description="shipmentsComingSoon" />
+                      </Suspense>
+                    </RequireModule>
+                  </RequirePermission>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/company-stock"
+              element={
+                <ProtectedRoute>
+                  <RequirePermission anyRole>
+                    <RequireModule module="company_stock">
+                      <Suspense fallback={<LoadingSpinner message="Loading..." />}>
+                        <ComingSoon title="companyStock" description="companyStockComingSoon" />
+                      </Suspense>
+                    </RequireModule>
+                  </RequirePermission>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/rmg-data"
+              element={
+                <ProtectedRoute>
+                  <RequirePermission permission="manage_rmg_data">
+                    <RequireModule module="rmg_data">
+                      <Suspense fallback={<LoadingSpinner message="Loading..." />}>
+                        <ComingSoon title="rmgData" description="rmgDataComingSoon" />
                       </Suspense>
                     </RequireModule>
                   </RequirePermission>

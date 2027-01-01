@@ -6,9 +6,11 @@ What these tests prove:
 3. a warehouse in use (racks, packs, receipts, ...) can't be deleted or change
    type, and the message says what uses it; renaming always works
 4. an unused warehouse can change type and be deleted
-5. an Accessory warehouse can only be created while the feature is on
+5. an Accessory or RMG warehouse can only be created while its feature is on
 """
 import itertools
+
+import pytest
 
 from backend import models
 from backend.core.config import settings
@@ -53,7 +55,8 @@ def test_names_trimmed_required_unique(client, auth_headers):
     assert r.status_code == 400 and "already exists" in r.text
 
 
-def test_in_use_cannot_be_deleted_or_change_type(client, auth_headers, db):
+def test_in_use_cannot_be_deleted_or_change_type(client, auth_headers, db, monkeypatch):
+    monkeypatch.setattr(settings, "FEATURE_RMG", True)
     admin = auth_headers(role="admin")
     wh = _create(client, admin).json()
     row = _row(client, admin, wh["id"])
@@ -74,7 +77,8 @@ def test_in_use_cannot_be_deleted_or_change_type(client, auth_headers, db):
     assert r.status_code == 200 and r.json()["name"] == new_name
 
 
-def test_unused_can_change_type_and_be_deleted(client, auth_headers):
+def test_unused_can_change_type_and_be_deleted(client, auth_headers, monkeypatch):
+    monkeypatch.setattr(settings, "FEATURE_RMG", True)
     admin = auth_headers(role="admin")
     wh = _create(client, admin).json()
     r = client.put(f"{URL}{wh['id']}", json={"type": "RMG"}, headers=admin)
@@ -83,13 +87,14 @@ def test_unused_can_change_type_and_be_deleted(client, auth_headers):
     assert client.get(f"{URL}{wh['id']}", headers=admin).status_code == 404
 
 
-def test_accessory_type_needs_the_feature(client, auth_headers, monkeypatch):
+@pytest.mark.parametrize("type_,flag", [("Accessory", "FEATURE_ACCESSORIES"), ("RMG", "FEATURE_RMG")])
+def test_type_needs_its_feature(client, auth_headers, monkeypatch, type_, flag):
     admin = auth_headers(role="admin")
-    monkeypatch.setattr(settings, "FEATURE_ACCESSORIES", False)
-    r = _create(client, admin, type_="Accessory")
+    monkeypatch.setattr(settings, flag, False)
+    r = _create(client, admin, type_=type_)
     assert r.status_code == 400 and "switched off" in r.text
     wh = _create(client, admin).json()
-    r = client.put(f"{URL}{wh['id']}", json={"type": "Accessory"}, headers=admin)
+    r = client.put(f"{URL}{wh['id']}", json={"type": type_}, headers=admin)
     assert r.status_code == 400 and "switched off" in r.text
-    monkeypatch.setattr(settings, "FEATURE_ACCESSORIES", True)
-    assert _create(client, admin, type_="Accessory").status_code == 201
+    monkeypatch.setattr(settings, flag, True)
+    assert _create(client, admin, type_=type_).status_code == 201

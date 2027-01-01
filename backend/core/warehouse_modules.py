@@ -59,9 +59,16 @@ WAREHOUSE_MODULES = {
         "logical_locations": None,
         "analytics": "accessories",
     },
-    # RMG is out of scope for now: set-up pages only.
+    # RMG (finished cartons): behind FEATURE_RMG, except the set-up pages.
+    # Shared pages (receipts, stock count, ...) join when their RMG item is built.
     RMG: {
         "dashboard": None,
+        "rmg_inventory": "rmg",
+        "carton_verification": "rmg",
+        "carton_operations": "rmg",
+        "shipments": "rmg",
+        "company_stock": "rmg",
+        "rmg_data": "rmg",
         "warehouse_racks": None,
         "logical_locations": None,
     },

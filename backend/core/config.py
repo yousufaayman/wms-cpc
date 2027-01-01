@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     # as on when accessories are on too (see features_enabled below).
     FEATURE_ACCESSORIES: bool = False
     FEATURE_NEEDLES: bool = False
+    FEATURE_RMG: bool = False
     # Item 42: until BOM integration writes accessory requirements, an issue
     # may take any item to a job order ("tracked only", no requirement line).
     # True = the strict rule: only items on the JO's requirement list.
@@ -56,6 +57,7 @@ class Settings(BaseSettings):
         return {
             "accessories": self.FEATURE_ACCESSORIES,
             "needles": self.FEATURE_ACCESSORIES and self.FEATURE_NEEDLES,
+            "rmg": self.FEATURE_RMG,
         }
 
     @field_validator("POSTGRES_PASSWORD", "SECRET_KEY", mode="after")

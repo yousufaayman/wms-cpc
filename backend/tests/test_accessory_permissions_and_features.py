@@ -39,7 +39,7 @@ def test_features_endpoint(client, auth_headers, monkeypatch, acc, needles, expe
     monkeypatch.setattr(settings, "FEATURE_NEEDLES", needles)
     r = client.get("/api/v1/features/", headers=auth_headers(role="Viewer"))
     assert r.status_code == 200, r.text
-    assert r.json() == expected
+    assert r.json() == {**expected, "rmg": settings.FEATURE_RMG}
 
 
 def test_features_need_login(client):

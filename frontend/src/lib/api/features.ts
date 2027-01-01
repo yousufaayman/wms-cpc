@@ -5,6 +5,7 @@ import { api } from "./client";
 export interface Features {
   accessories: boolean;
   needles: boolean;
+  rmg: boolean;
 }
 
 export const featureApi = {

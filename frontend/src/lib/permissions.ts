@@ -23,7 +23,15 @@ export type Permission =
   | "adjust_accessories"
   // Stock counts (item 36)
   | "count_stock"
-  | "manage_stock_counts";
+  | "manage_stock_counts"
+  // RMG warehouse (see authz.py for what each covers)
+  | "verify_cartons"
+  | "pull_cartons"
+  | "ship_out"
+  | "resolve_holds"
+  | "manage_rmg_stock"
+  | "manage_rmg_data"
+  | "adjust_rmg";
 
 const ROLE_PERMISSIONS: Record<WmsRole, Set<Permission>> = {
   admin: new Set(), // admin bypasses the set entirely — see hasPermission
@@ -44,6 +52,12 @@ const ROLE_PERMISSIONS: Record<WmsRole, Set<Permission>> = {
     "needle_setup",
     "count_stock",
     "manage_stock_counts",
+    "verify_cartons",
+    "pull_cartons",
+    "ship_out",
+    "resolve_holds",
+    "manage_rmg_stock",
+    "manage_rmg_data",
   ]),
   W_Worker: new Set<Permission>([
     "create_receipts",
@@ -54,12 +68,16 @@ const ROLE_PERMISSIONS: Record<WmsRole, Set<Permission>> = {
     "issue_accessories",
     "needle_exchange",
     "count_stock",
+    "verify_cartons",
+    "pull_cartons",
+    "ship_out",
   ]),
   gen_ops: new Set<Permission>([
     "manage_expected_deliveries",
     "logical_locations",
     "analytics",
     "operations",
+    "manage_rmg_data",
   ]),
   Viewer: new Set<Permission>([
     "analytics",
