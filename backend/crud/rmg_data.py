@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from backend.domains.rmg import upc as upc_rules
 from backend.domains.rmg.sizes import size_sort_key
-from backend.models import Client, Color, Model, PackRatio, PackRatioLine, Size, SkuUpc
+from backend.models import Box, Client, Color, Model, PackRatio, PackRatioLine, Size, SkuUpc
 from backend.schemas import PackRatioIn, PackRatioUpdate, SkuUpcIn, SkuUpcUpdate
 
 Sku = Tuple[int, int, int]  # style, color, size
@@ -286,11 +286,16 @@ def create_ratio(db: Session, data: PackRatioIn, user_id: int) -> dict:
 
 
 def update_ratio(db: Session, ratio_id: int, data: PackRatioUpdate) -> dict:
-    """Client and style can't change. Item 6 adds: once a carton uses the
-    ratio, its lines can't change either."""
+    """Client and style can't change. Once a carton uses the ratio its lines
+    can't either, or the carton's contents would change with them."""
     ratio = db.get(PackRatio, ratio_id)
     if ratio is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Pack ratio not found")
+    saved = {(l.color_id, l.size_id, l.qty) for l in ratio.lines}
+    if saved != {(l.color_id, l.size_id, l.qty) for l in data.lines} and (
+        db.query(Box.id).filter(Box.pack_ratio_id == ratio_id).first()
+    ):
+        raise _conflict("ratio_in_use")
     _fill_ratio(db, ratio, data)
     commit(db, "ratio_code_exists")
     return _ratio_out(ratio)

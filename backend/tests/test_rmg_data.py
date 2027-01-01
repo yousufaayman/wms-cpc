@@ -254,7 +254,7 @@ def test_ratio_refusals(client, h, s):
 
 def test_client_settings(client, h, s):
     url = f"{BASE}/clients/{s['client'].id}"
-    for method in ("piece_scan", None):
+    for method in ("uid_only", "uid_upc_qty", "every_piece", None):
         assert client.patch(url, json={"verification_method": method}, headers=h).status_code == 200
         rows = client.get(f"{BASE}/clients", headers=h).json()
         assert next(c for c in rows if c["id"] == s["client"].id)["verification_method"] == method

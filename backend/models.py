@@ -79,8 +79,8 @@ class Client(Base):
     client_name = Column(String(100), unique=True, nullable=False)
     # Short prefix (UR, CO...) used in fabric and accessory item codes.
     client_code = Column(String(32), nullable=False)
-    # RMG item 5: how this client's cartons are checked: piece_scan | size_count | carton_total.
-    # NULL = not set yet.
+    # RMG item 5: how this client's cartons are checked: uid_only | uid_upc_qty |
+    # every_piece. Used when the PLM gave the carton no rule (`domains/rmg/cartons.py`).
     verification_method = Column(String(20), nullable=True)
 
     id = synonym("client_id")
@@ -1091,27 +1091,88 @@ class UndyedFabricRoll(Base):
         return f"<UndyedFabricRoll {self.id}>"
 
 
-# Box model (matches new core/wms schema)
+# Carton (RMG item 6)
 class Box(Base):
-    __tablename__ = "boxes"
-    __table_args__ = {'schema': 'wms'}
+    """One carton. The PLM writes what it is (UID, client, job order, packing,
+    scan rule); RMG checks it and changes its status, category, owner and place.
 
-    id = Column(Integer, primary_key=True, index=True)
-    rack_id = Column(Integer, ForeignKey(_FK_RACKS), nullable=True, default=None)
+    `barcode` = the UID: unique, never reused. `buyer_carton_number` is the
+    buyer's own number and may repeat. `client_id` = who the goods were made
+    for; `owner` = who owns them now. Allowed values: `domains/rmg/cartons.py`.
+
+    The table still has `received`, `carton_number`, `shipment_id` and
+    `weight`: unused since item 6, dropped once this version is on prod."""
+    __tablename__ = "boxes"
+    __table_args__ = (
+        CheckConstraint("btrim(barcode) <> ''", name="ck_boxes_barcode"),
+        CheckConstraint("owner IN ('client', 'company')", name="ck_boxes_owner"),
+        CheckConstraint("client_id IS NOT NULL OR owner = 'company'", name="ck_boxes_client"),
+        CheckConstraint(
+            "status IN ('expected', 'on_hold', 'in_stock', 'shipped', 'empty', 'cancelled')", name="ck_boxes_status"
+        ),
+        CheckConstraint("warehouse_id IS NOT NULL OR status NOT IN ('on_hold', 'in_stock')", name="ck_boxes_arrived"),
+        CheckConstraint("rack_id IS NULL OR warehouse_id IS NOT NULL", name="ck_boxes_rack"),
+        CheckConstraint("stock_category IN ('first', 'second', 'reject')", name="ck_boxes_stock_category"),
+        CheckConstraint("origin IN ('packing', 'warehouse')", name="ck_boxes_origin"),
+        CheckConstraint("packing_mode IN ('solid', 'ratio', 'mixed')", name="ck_boxes_packing_mode"),
+        CheckConstraint(
+            "(packing_mode = 'ratio') = (pack_ratio_id IS NOT NULL) "
+            "AND (packing_mode = 'ratio') = (sets_count IS NOT NULL)", name="ck_boxes_ratio",
+        ),
+        CheckConstraint("sets_count > 0", name="ck_boxes_sets_count"),
+        CheckConstraint(
+            "scan_requirement IN ('uid_only', 'uid_upc_qty', 'every_piece')", name="ck_boxes_scan_requirement"
+        ),
+        CheckConstraint(
+            "gross_weight > 0 AND net_weight > 0 AND length > 0 AND width > 0 AND height > 0", name="ck_boxes_measures"
+        ),
+        Index("ix_boxes_warehouse_status", "warehouse_id", "status"),
+        Index("ix_boxes_job_order", "job_order_id"),
+        Index("ix_boxes_rack", "rack_id"),
+        Index("ix_boxes_pack_ratio", "pack_ratio_id"),
+        {"schema": "wms"},
+    )
+
+    id = Column(Integer, primary_key=True)
     barcode = Column(String(100), unique=True, nullable=False)
-    client_id = Column(Integer, ForeignKey(_FK_CLIENTS), nullable=False)
-    weight = Column(NUMERIC(10, 2), nullable=True)
-    received = Column(Boolean, nullable=False, default=False)
-    carton_number = Column(Integer, nullable=True)
-    shipment_id = Column(Integer, nullable=True)
+    buyer_carton_number = Column(String(50), nullable=True)
+    owner = Column(String(10), nullable=False, server_default="client")
+    client_id = Column(
+        Integer, ForeignKey(_FK_CLIENTS, onupdate="CASCADE", ondelete=_ON_DELETE_RESTRICT), nullable=True
+    )
+    job_order_id = Column(
+        Integer, ForeignKey("core.job_orders.job_order_id", ondelete=_ON_DELETE_RESTRICT), nullable=True
+    )
+    # Empty until the carton arrives.
+    warehouse_id = Column(Integer, ForeignKey(_FK_WAREHOUSES, ondelete=_ON_DELETE_RESTRICT), nullable=True)
+    rack_id = Column(Integer, ForeignKey(_FK_RACKS), nullable=True)
+    status = Column(String(20), nullable=False, server_default="expected")
+    stock_category = Column(String(10), nullable=False, server_default="first")
+    origin = Column(String(10), nullable=False, server_default="packing")
+    packing_mode = Column(String(10), nullable=False)
+    # Both set on a ratio carton, both empty on any other.
+    pack_ratio_id = Column(BigInteger, ForeignKey("core.pack_ratios.id", ondelete=_ON_DELETE_RESTRICT), nullable=True)
+    sets_count = Column(Integer, nullable=True)
+    scan_requirement = Column(String(20), nullable=True)
+    # kg and cm
+    gross_weight = Column(NUMERIC(10, 3), nullable=True)
+    net_weight = Column(NUMERIC(10, 3), nullable=True)
+    length = Column(NUMERIC(10, 2), nullable=True)
+    width = Column(NUMERIC(10, 2), nullable=True)
+    height = Column(NUMERIC(10, 2), nullable=True)
+    # NULL = written by another system (the PLM).
+    created_by = Column(Integer, ForeignKey(_FK_USERS, ondelete=_ON_DELETE_RESTRICT), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
 
     rack = relationship("WarehouseRack", back_populates="boxes")
     contents = relationship("BoxContent", back_populates="box")
-    client = relationship("Client", foreign_keys=[client_id])
+    client = relationship("Client", back_populates="boxes", foreign_keys=[client_id])
+    job_order = relationship("JobOrder")
     receipt_items = relationship("BoxReceiptItem", back_populates="box", foreign_keys="BoxReceiptItem.box_id")
 
     def __repr__(self):
-        return f"<Box {self.barcode} in rack {self.rack_id}>"
+        return f"<Box {self.barcode} {self.status}>"
 
 # Box Content model (matches new core/wms schema)
 class BoxContent(Base):

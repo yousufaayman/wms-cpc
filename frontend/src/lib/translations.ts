@@ -41,6 +41,7 @@ export const translations = {
     whUseDyedRolls: "dyed rolls",
     whUseUndyedRolls: "undyed rolls",
     whUsePacks: "packs",
+    whUseCartons: "cartons",
     whUseTools: "tools",
     whUseSupplierReceipts: "supplier receipts",
     whUseInternalReceipts: "internal receipts",
@@ -897,6 +898,7 @@ export const translations = {
     rmgRatioCode: "Ratio code",
     rmgRatioCodeRequired: "Enter the ratio code",
     rmgRatioExists: "This ratio code already exists",
+    rmgRatioInUse: "Cartons already use this ratio. Switch it off and add a new one.",
     rmgRatioNeedsSize: "Enter at least one size",
     rmgShowOffRatios: "Show ratios that are off",
     rmgPiecesPerSet: "Pieces per set",
@@ -907,8 +909,8 @@ export const translations = {
     rmgPackColorsHint: "One pack holds all of these colors and sizes together.",
     rmgVerificationMethod: "Verification method",
     rmgPieceScan: "Scan every piece",
-    rmgSizeCount: "Count per size",
-    rmgCartonTotal: "Carton total",
+    rmgUidOnly: "Scan the carton only",
+    rmgUidUpcQty: "Scan the carton and UPC, enter the quantity",
     rmgNotSet: "Not set",
 
     // Units & Categories page (item 7)
@@ -1605,6 +1607,7 @@ export const translations = {
     whUseDyedRolls: "لفة مصبوغة",
     whUseUndyedRolls: "لفة خام",
     whUsePacks: "عبوة",
+    whUseCartons: "كرتونة",
     whUseTools: "أداة",
     whUseSupplierReceipts: "إذن توريد",
     whUseInternalReceipts: "إذن صرف داخلي",
@@ -2462,6 +2465,7 @@ export const translations = {
     rmgRatioCode: "كود النسبة",
     rmgRatioCodeRequired: "أدخل كود النسبة",
     rmgRatioExists: "كود النسبة موجود بالفعل",
+    rmgRatioInUse: "هذه النسبة مستخدمة في كراتين. أوقفها وأضف نسبة جديدة.",
     rmgRatioNeedsSize: "أدخل مقاسًا واحدًا على الأقل",
     rmgShowOffRatios: "عرض النسب الموقوفة",
     rmgPiecesPerSet: "عدد القطع في الطقم",
@@ -2472,8 +2476,8 @@ export const translations = {
     rmgPackColorsHint: "الطقم الواحد يحتوي على كل هذه الألوان والمقاسات معًا.",
     rmgVerificationMethod: "طريقة المراجعة",
     rmgPieceScan: "مسح كل قطعة",
-    rmgSizeCount: "العد حسب المقاس",
-    rmgCartonTotal: "إجمالي الكرتونة",
+    rmgUidOnly: "مسح الكرتونة فقط",
+    rmgUidUpcQty: "\u2067مسح الكرتونة وكود UPC وإدخال الكمية\u2069",
     rmgNotSet: "غير محدد",
 
     // صفحة الوحدات والفئات (البند 7)

@@ -17,6 +17,7 @@ _USES = (
     ("dyed_rolls", models.DyedFabricRoll, "warehouse_id"),
     ("undyed_rolls", models.UndyedFabricRoll, "warehouse_id"),
     ("packs", models.AccessoryPack, "warehouse_id"),
+    ("cartons", models.Box, "warehouse_id"),
     ("tools", models.ReturnableUnit, "warehouse_id"),
     ("supplier_receipts", models.SupplierReceipt, "source_warehouse_id"),
     ("internal_receipts", models.InternalReceipt, "source_warehouse_id"),

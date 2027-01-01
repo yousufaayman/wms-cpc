@@ -16,7 +16,7 @@ export interface RmgLists {
   sizes: RmgOption[];
 }
 
-export type VerificationMethod = 'piece_scan' | 'size_count' | 'carton_total';
+export type VerificationMethod = 'uid_only' | 'uid_upc_qty' | 'every_piece';
 
 export interface RmgClientSettings extends RmgOption {
   verification_method: VerificationMethod | null;

@@ -1,5 +1,6 @@
 /** RMG Data → Client Settings: how each client's cartons are checked at the
- * verification station. Saved as soon as it is picked. "Not set" is allowed. */
+ * verification station when the PLM gave the carton no rule of its own. Saved as
+ * soon as it is picked. Not set = carton, UPC and quantity. */
 import { useState } from "react";
 import { toast } from "sonner";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -10,9 +11,9 @@ import { useTranslation } from "@/hooks/useTranslation";
 import { errorText } from "./shared";
 
 const METHODS: Record<VerificationMethod, TranslationKey> = {
-  piece_scan: "rmgPieceScan",
-  size_count: "rmgSizeCount",
-  carton_total: "rmgCartonTotal",
+  uid_only: "rmgUidOnly",
+  uid_upc_qty: "rmgUidUpcQty",
+  every_piece: "rmgPieceScan",
 };
 const NOT_SET = "none"; // a Select item can't have an empty value
 
@@ -50,7 +51,7 @@ export function ClientSettingsTab({ clients, onSaved }: Readonly<{
               <TableCell className="font-medium">{c.name}</TableCell>
               <TableCell>
                 <Select value={c.verification_method ?? NOT_SET} disabled={saving === c.id} onValueChange={(v) => save(c, v)}>
-                  <SelectTrigger className="w-56" aria-label={`${c.name}: ${t("rmgVerificationMethod")}`}><SelectValue /></SelectTrigger>
+                  <SelectTrigger className="w-80 max-w-full" aria-label={`${c.name}: ${t("rmgVerificationMethod")}`}><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value={NOT_SET}>{t("rmgNotSet")}</SelectItem>
                     {(Object.keys(METHODS) as VerificationMethod[]).map((m) => (

@@ -22,25 +22,6 @@ export {
   type RackUndyedGroup,
 } from './warehouse-racks';
 
-// Export box types and API
-export {
-  boxApi,
-  type Box,
-  type BoxCreate,
-  type BoxUpdate,
-  type BoxFilters,
-  type BoxAggregation,
-  type BoxAggregationFilters
-} from './boxes';
-
-// Export box contents types and API
-export {
-  boxContentApi,
-  type BoxContent,
-  type BoxContentCreate,
-  type BoxContentUpdate
-} from './box-contents';
-
 // Export logical location types and API
 export {
   logicalLocationApi,
