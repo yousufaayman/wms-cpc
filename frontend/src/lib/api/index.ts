@@ -339,3 +339,22 @@ export {
   type NeedleExchangeIn,
   type NeedleExchangeType,
 } from './needle-exchanges';
+// RMG Data: UPCs, pack ratios, client settings (RMG item 5)
+export {
+  rmgDataApi,
+  type RmgOption,
+  type RmgLists,
+  type RmgClientSettings,
+  type VerificationMethod,
+  type SkuUpc,
+  type SkuUpcFields,
+  type SkuUpcQuery,
+  type PackRatio,
+  type PackRatioFields,
+  type PackRatioLine,
+  type UpcImportIn,
+  type UpcImportMessage,
+  type UpcImportResult,
+  type UpcMatches,
+  type UpcNameField,
+} from './rmg-data';

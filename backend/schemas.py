@@ -2780,3 +2780,141 @@ class StockCountFixAllOut(BaseModel):
 class StockCountStartOut(BaseModel):
     counts: List[StockCountOut]
     skipped: int  # packs left out: already in an open count
+
+
+# ── RMG data: UPCs, pack ratios, client settings (RMG item 5) ───────────────
+# "style" = a row of core.models.
+
+VerificationMethod = Literal["piece_scan", "size_count", "carton_total"]
+
+
+class RmgOption(BaseModel):
+    id: int
+    name: str
+
+
+class RmgClientSettings(RmgOption):
+    verification_method: Optional[VerificationMethod] = None
+
+
+class RmgClientSettingsIn(BaseModel):
+    verification_method: Optional[VerificationMethod]  # null = not set
+
+
+class RmgLists(BaseModel):
+    """What the pickers offer. Sizes come in garment order."""
+    styles: List[RmgOption]
+    colors: List[RmgOption]
+    sizes: List[RmgOption]
+
+
+class SkuUpcIn(BaseModel):
+    client_id: int
+    style_id: int
+    color_id: int
+    size_id: int
+    upc: str = Field(..., max_length=50)
+
+
+class SkuUpcUpdate(BaseModel):
+    """Correct a typing mistake. The client can't change."""
+    style_id: int
+    color_id: int
+    size_id: int
+    upc: str = Field(..., max_length=50)
+
+
+class SkuUpcOut(BaseModel):
+    id: int
+    client_id: int
+    client_name: str
+    style_id: int
+    style_name: str
+    color_id: int
+    color_name: str
+    size_id: int
+    size_name: str
+    upc: str
+    active: bool
+    check_digit_ok: bool
+
+
+class SkuUpcPage(BaseModel):
+    items: List[SkuUpcOut]
+    total: int
+
+
+class PackRatioLineIn(BaseModel):
+    color_id: Optional[int] = None  # null on every line = one color, any color
+    size_id: int
+    qty: int = Field(..., gt=0, le=10000)
+
+
+class PackRatioUpdate(BaseModel):
+    ratio_code: str = Field(..., max_length=50)
+    active: bool = True
+    lines: List[PackRatioLineIn] = Field(..., max_length=500)
+
+
+class PackRatioIn(PackRatioUpdate):
+    client_id: int
+    style_id: int
+
+
+class PackRatioLineOut(PackRatioLineIn):
+    color_name: Optional[str] = None
+    size_name: str
+
+
+class PackRatioOut(BaseModel):
+    id: int
+    client_id: int
+    client_name: str
+    style_id: int
+    style_name: str
+    ratio_code: str
+    active: bool
+    pieces_per_set: int
+    lines: List[PackRatioLineOut]
+
+
+class UpcImportRow(BaseModel):
+    """One row as read from the sheet."""
+    row: int
+    style: Optional[str] = None
+    color: Optional[str] = None
+    size: Optional[str] = None
+    upc: Optional[str] = None
+
+
+class UpcImportIn(BaseModel):
+    """The rows read from the sheet, plus the names the user matched by hand:
+    `{"color": {"NAVY": 12}}`. Checked from scratch every time."""
+    client_id: int
+    rows: List[UpcImportRow] = Field(..., min_length=1, max_length=2000)
+    matches: Dict[Literal["style", "color", "size"], Dict[str, int]] = {}
+
+
+class UpcImportMessage(BaseModel):
+    """`row` = the other row (repeated); `value` = the unknown name, or the UPC
+    that will be replaced (replaces)."""
+    code: Literal["required", "unknown", "bad_upc", "upc_taken", "repeated",
+                  "zero_restored", "check_digit", "replaces"]
+    field: Optional[Literal["style", "color", "size", "upc"]] = None
+    value: Optional[str] = None
+    row: Optional[int] = None
+
+
+class UpcImportCheckedRow(UpcImportRow):
+    errors: List[UpcImportMessage]  # any error blocks the whole import
+    warnings: List[UpcImportMessage]
+
+
+class UpcImportResult(BaseModel):
+    rows: List[UpcImportCheckedRow]
+    ok_count: int
+    error_count: int
+
+
+class UpcImportDone(BaseModel):
+    imported: int

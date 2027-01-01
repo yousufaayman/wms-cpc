@@ -37,6 +37,7 @@ from .endpoints import (
     accessory_postings,
     accessory_requirements,
     returnable_tools,
+    rmg_data,
     needle_exchanges,
     stock_counts,
     rack_assignments,
@@ -94,3 +95,7 @@ api_router.include_router(needle_exchanges.router, prefix="/needle-exchanges", t
 # Stock counts (item 36): warehouse-neutral, so no feature flag here; each call
 # checks the warehouse's `stock_count` module (Accessory: behind accessories).
 api_router.include_router(stock_counts.router, prefix="/stock-counts", tags=["stock-counts"], dependencies=_WT_OR_ADMIN)
+
+# RMG routers: also 404 while FEATURE_RMG is off.
+_RMG = _WT_OR_ADMIN + [Depends(require_feature("rmg"))]
+api_router.include_router(rmg_data.router, prefix="/rmg-data", tags=["rmg-data"], dependencies=_RMG)
