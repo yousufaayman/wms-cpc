@@ -55,8 +55,6 @@ api_router.include_router(auth.router, prefix="/auth", tags=["auth"])
 api_router.include_router(users.router, prefix="/users", tags=["users"], dependencies=_WT_OR_ADMIN)
 api_router.include_router(warehouses.router, prefix="/warehouses", tags=["warehouses"], dependencies=_WT_OR_ADMIN)
 api_router.include_router(warehouse_racks.router, prefix="/warehouse-racks", tags=["warehouse-racks"], dependencies=_WT_OR_ADMIN)
-api_router.include_router(boxes.router, prefix="/boxes", tags=["boxes"], dependencies=_WT_OR_ADMIN)
-api_router.include_router(box_contents.router, prefix="/box-contents", tags=["box-contents"], dependencies=_WT_OR_ADMIN)
 api_router.include_router(vendor_receipts.router, prefix="/supplier-receipts", tags=["supplier-receipts"], dependencies=_WT_OR_ADMIN)
 api_router.include_router(internal_receipts.router, prefix="/internal-receipts", tags=["internal-receipts"], dependencies=_WT_OR_ADMIN)
 api_router.include_router(external_receipts.router, prefix="/external-receipts", tags=["external-receipts"], dependencies=_WT_OR_ADMIN)
@@ -99,3 +97,5 @@ api_router.include_router(stock_counts.router, prefix="/stock-counts", tags=["st
 # RMG routers: also 404 while FEATURE_RMG is off.
 _RMG = _WT_OR_ADMIN + [Depends(require_feature("rmg"))]
 api_router.include_router(rmg_data.router, prefix="/rmg-data", tags=["rmg-data"], dependencies=_RMG)
+api_router.include_router(boxes.router, prefix="/boxes", tags=["boxes"], dependencies=_RMG)
+api_router.include_router(box_contents.router, prefix="/box-contents", tags=["box-contents"], dependencies=_RMG)

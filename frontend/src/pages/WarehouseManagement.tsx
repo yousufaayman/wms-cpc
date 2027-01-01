@@ -39,6 +39,7 @@ const USAGE_LABEL: Record<string, TranslationKey> = {
   dyed_rolls: "whUseDyedRolls",
   undyed_rolls: "whUseUndyedRolls",
   packs: "whUsePacks",
+  cartons: "whUseCartons",
   tools: "whUseTools",
   supplier_receipts: "whUseSupplierReceipts",
   internal_receipts: "whUseInternalReceipts",

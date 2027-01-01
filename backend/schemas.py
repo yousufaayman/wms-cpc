@@ -1128,81 +1128,34 @@ class AccessoryPackMove(BaseModel):
         from_attributes = True
 
 # Box schemas
-class BoxBase(BaseModel):
-    rack_id: Optional[int] = None
-    client_id: int
-    barcode: str = Field(..., min_length=1, max_length=100)
-    weight: Optional[float] = Field(None, ge=0)
-    received: bool = Field(default=False)
-    carton_number: Optional[int] = None
-    shipment_id: Optional[int] = None
-
-class BoxCreate(BoxBase):
-    pass
-
-class BoxUpdate(BaseModel):
-    rack_id: Optional[int] = None
-    client_id: Optional[int] = None
-    barcode: Optional[str] = Field(None, min_length=1, max_length=100)
-    weight: Optional[float] = Field(None, ge=0)
-    received: Optional[bool] = None
-    carton_number: Optional[int] = None
-    shipment_id: Optional[int] = None
-
-class BoxInDB(BoxBase):
+class BoxOut(BaseModel):
+    """A carton (RMG item 6). `scan_rule` = what must be scanned: the carton's
+    own `scan_requirement`, else the client's setting, else UID + UPC + qty."""
     id: int
-
-    class Config:
-        from_attributes = True
-
-class Box(BoxInDB):
-    pass
-
-class BoxWithRack(Box):
-    rack: Optional[WarehouseRack] = None
-
-class BoxWithClient(Box):
-    client: Optional[Client] = None
-
-class BoxWithDetails(Box):
-    client: Optional[Client] = None
-    rack: Optional[WarehouseRack] = None
-
-class BoxAggregationBase(BaseModel):
-    box_id: int
     barcode: str
+    buyer_carton_number: Optional[str] = None
+    owner: str
+    client: Optional[Client] = None
+    job_order_id: Optional[int] = None
+    job_order_number: Optional[str] = None
+    job_order_archived: bool = False  # it may still arrive, with a warning
+    warehouse_id: Optional[int] = None
     rack_id: Optional[int] = None
-    client_id: int
-    box_weight: Optional[float] = None
-    received: bool = False
-    carton_number: Optional[int] = None
-    shipment_id: Optional[int] = None
     rack_code: Optional[str] = None
-    client_name: Optional[str] = None
-    total_pieces: int = 0
-    distinct_items: int = 0
-    distinct_models: int = 0
-    distinct_colors: int = 0
-    distinct_sizes: int = 0
-    model_names: List[str] = []
-    color_names: List[str] = []
-    size_values: List[str] = []
-    job_order_item_ids: Optional[List[int]] = []
-    total_content_weight: float = 0.0
-    max_piece_count: Optional[int] = None
-    min_piece_count: Optional[int] = None
-    avg_piece_count: Optional[float] = None
-
-    @field_validator('job_order_item_ids', 'model_names', 'color_names', 'size_values', mode='before')
-    @classmethod
-    def handle_none_lists(cls, v):
-        return v if v is not None else []
-
-    class Config:
-        from_attributes = True
-
-class BoxAggregation(BoxAggregationBase):
-    pass
+    status: str
+    stock_category: str
+    origin: str
+    packing_mode: str
+    pack_ratio_id: Optional[int] = None
+    sets_count: Optional[int] = None
+    scan_requirement: Optional[str] = None
+    scan_rule: str
+    gross_weight: Optional[Decimal] = None
+    net_weight: Optional[Decimal] = None
+    length: Optional[Decimal] = None
+    width: Optional[Decimal] = None
+    height: Optional[Decimal] = None
+    created_at: datetime
 
 # Box Content schemas
 class BoxContentBase(BaseModel):
@@ -1212,17 +1165,6 @@ class BoxContentBase(BaseModel):
     color_id: Optional[int] = None
     size_id: Optional[int] = None
     piece_count: int = Field(..., ge=0)
-    weight: Optional[float] = Field(None, ge=0)
-
-class BoxContentCreate(BoxContentBase):
-    pass
-
-class BoxContentUpdate(BaseModel):
-    job_order_item_id: Optional[int] = None
-    model_id: Optional[int] = None
-    color_id: Optional[int] = None
-    size_id: Optional[int] = None
-    piece_count: Optional[int] = Field(None, ge=0)
     weight: Optional[float] = Field(None, ge=0)
 
 class BoxContentInDB(BoxContentBase):
@@ -2785,7 +2727,7 @@ class StockCountStartOut(BaseModel):
 # ── RMG data: UPCs, pack ratios, client settings (RMG item 5) ───────────────
 # "style" = a row of core.models.
 
-VerificationMethod = Literal["piece_scan", "size_count", "carton_total"]
+VerificationMethod = Literal["uid_only", "uid_upc_qty", "every_piece"]
 
 
 class RmgOption(BaseModel):

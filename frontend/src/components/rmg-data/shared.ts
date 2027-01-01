@@ -12,6 +12,7 @@ const ERRORS: Record<string, TranslationKey> = {
   ratio_code_exists: "rmgRatioExists",
   ratio_code_required: "rmgRatioCodeRequired",
   ratio_needs_size: "rmgRatioNeedsSize",
+  ratio_in_use: "rmgRatioInUse",
   not_import_sheet: "accImportNotSheet",
   no_rows: "accImportNoRows",
   too_many_rows: "rmgImportTooManyRows",
