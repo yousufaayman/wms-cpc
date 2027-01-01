@@ -79,6 +79,9 @@ class Client(Base):
     client_name = Column(String(100), unique=True, nullable=False)
     # Short prefix (UR, CO...) used in fabric and accessory item codes.
     client_code = Column(String(32), nullable=False)
+    # RMG item 5: how this client's cartons are checked: piece_scan | size_count | carton_total.
+    # NULL = not set yet.
+    verification_method = Column(String(20), nullable=True)
 
     id = synonym("client_id")
     name = synonym("client_name")
@@ -136,6 +139,97 @@ class Size(Base):
 
     def __repr__(self):
         return f"<Size {self.size_value}>"
+
+
+class SkuUpc(Base):
+    """A buyer's UPC for one style + color + size (RMG item 5). Only one is
+    `active` per item; the replaced ones stay, so pieces already in the
+    warehouse are still recognized (they can't be received any more).
+    `gtin` = `upc` padded to 14 digits, unique per client, old ones included."""
+    __tablename__ = "sku_upcs"
+    __table_args__ = (
+        CheckConstraint("upc ~ '^[0-9]{8,14}$'", name="ck_sku_upcs_upc"),
+        CheckConstraint("gtin = lpad(upc, 14, '0')", name="ck_sku_upcs_gtin"),
+        Index("uq_sku_upcs_client_gtin", "client_id", "gtin", unique=True),
+        Index(
+            "uq_sku_upcs_active_sku", "client_id", "model_id", "color_id", "size_id",
+            unique=True, postgresql_where=text("active"),
+        ),
+        {"schema": "core"},
+    )
+
+    id = Column(BigInteger, primary_key=True)
+    client_id = Column(
+        Integer, ForeignKey(_FK_CLIENTS, onupdate="CASCADE", ondelete=_ON_DELETE_RESTRICT), nullable=False
+    )
+    model_id = Column(Integer, ForeignKey("core.models.model_id", ondelete=_ON_DELETE_RESTRICT), nullable=False)
+    color_id = Column(Integer, ForeignKey(_FK_COLORS, ondelete=_ON_DELETE_RESTRICT), nullable=False)
+    size_id = Column(Integer, ForeignKey("core.sizes.size_id", ondelete=_ON_DELETE_RESTRICT), nullable=False)
+    upc = Column(String(14), nullable=False)
+    gtin = Column(String(14), nullable=False)
+    active = Column(Boolean, nullable=False, server_default="true")
+    # NULL = written by another system (the PLM, later).
+    created_by = Column(Integer, ForeignKey(_FK_USERS, ondelete=_ON_DELETE_RESTRICT), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+    def __repr__(self):
+        return f"<SkuUpc {self.upc} active={self.active}>"
+
+
+class PackRatio(Base):
+    """What one pack (set) of a style holds, e.g. 1 S, 2 M, 2 L (RMG item 5).
+    A carton holds a number of packs; that number is on the carton (item 6).
+    Pieces per set = the sum of the lines, never stored."""
+    __tablename__ = "pack_ratios"
+    __table_args__ = (
+        CheckConstraint("btrim(ratio_code) <> ''", name="ck_pack_ratios_code"),
+        Index("uq_pack_ratios_code", "client_id", "model_id", "ratio_code", unique=True),
+        {"schema": "core"},
+    )
+
+    id = Column(BigInteger, primary_key=True)
+    client_id = Column(
+        Integer, ForeignKey(_FK_CLIENTS, onupdate="CASCADE", ondelete=_ON_DELETE_RESTRICT), nullable=False
+    )
+    model_id = Column(Integer, ForeignKey("core.models.model_id", ondelete=_ON_DELETE_RESTRICT), nullable=False)
+    ratio_code = Column(String(50), nullable=False)
+    active = Column(Boolean, nullable=False, server_default="true")
+    created_by = Column(Integer, ForeignKey(_FK_USERS, ondelete=_ON_DELETE_RESTRICT), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+    lines = relationship("PackRatioLine", cascade=_CASCADE_DELETE, passive_deletes=True, lazy="selectin")
+    client = relationship("Client")
+    model = relationship("Model")
+
+    def __repr__(self):
+        return f"<PackRatio {self.ratio_code}>"
+
+
+class PackRatioLine(Base):
+    """Pieces of one size (and color) in a pack. `color_id` NULL on every line
+    = the pack is one color, any color of the style."""
+    __tablename__ = "pack_ratio_lines"
+    __table_args__ = (
+        CheckConstraint("qty > 0", name="ck_pack_ratio_lines_qty"),
+        Index(
+            "uq_pack_ratio_lines_color_size", "pack_ratio_id", "color_id", "size_id",
+            unique=True, postgresql_nulls_not_distinct=True,
+        ),
+        {"schema": "core"},
+    )
+
+    id = Column(BigInteger, primary_key=True)
+    pack_ratio_id = Column(
+        BigInteger, ForeignKey("core.pack_ratios.id", ondelete=_ON_DELETE_CASCADE), nullable=False
+    )
+    color_id = Column(Integer, ForeignKey(_FK_COLORS, ondelete=_ON_DELETE_RESTRICT), nullable=True)
+    size_id = Column(Integer, ForeignKey("core.sizes.size_id", ondelete=_ON_DELETE_RESTRICT), nullable=False)
+    qty = Column(Integer, nullable=False)
+
+    color = relationship("Color", lazy="selectin")
+    size = relationship("Size", lazy="selectin")
 
 
 class JobOrder(Base):

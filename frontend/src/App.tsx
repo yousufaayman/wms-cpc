@@ -38,6 +38,7 @@ const UserManagement = lazy(() => import("./pages/UserManagement"));
 const WarehouseManagement = lazy(() => import("./pages/WarehouseManagement"));
 const NeedleExchange = lazy(() => import("./pages/NeedleExchange"));
 const StockCount = lazy(() => import("./pages/StockCount"));
+const RmgData = lazy(() => import("./pages/RmgData"));
 const ComingSoon = lazy(() => import("./pages/ComingSoon"));
 
 const queryClient = new QueryClient();
@@ -481,7 +482,7 @@ const App = () => (
                   <RequirePermission permission="manage_rmg_data">
                     <RequireModule module="rmg_data">
                       <Suspense fallback={<LoadingSpinner message="Loading..." />}>
-                        <ComingSoon title="rmgData" description="rmgDataComingSoon" />
+                        <RmgData />
                       </Suspense>
                     </RequireModule>
                   </RequirePermission>
