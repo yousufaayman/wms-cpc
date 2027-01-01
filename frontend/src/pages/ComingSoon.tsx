@@ -5,7 +5,7 @@ import { useTranslation } from "@/hooks/useTranslation";
 import type { TranslationKey } from "@/lib/translations";
 
 /** Stand-in for a page that has a sidebar link and a route but isn't built
- * yet (the accessory pages, until their work items replace it). Shows the
+ * yet (the RMG pages, until their work items replace it). Shows the
  * page's name and one line saying what it will do. */
 const ComingSoon = ({ title, description }: { title: TranslationKey; description: TranslationKey }) => {
   const { t } = useTranslation();

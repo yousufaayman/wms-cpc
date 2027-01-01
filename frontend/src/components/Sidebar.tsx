@@ -1,6 +1,6 @@
 import { useNavigate, useLocation } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { ArrowLeft, LogOut, Warehouse as WarehouseIcon, Layout, BarChart3, ChevronLeft, ChevronRight, FileText, Scissors, Layers, PackageOpen, ClipboardList, TrendingUp, MapPin, Boxes, PackagePlus, Split, Tags, Syringe, Ruler, Wrench, ScanLine, ClipboardCheck, type LucideIcon } from "lucide-react";
+import { ArrowLeft, LogOut, Warehouse as WarehouseIcon, Layout, BarChart3, ChevronLeft, ChevronRight, FileText, Scissors, Layers, PackageOpen, ClipboardList, TrendingUp, MapPin, Boxes, PackagePlus, Split, Tags, Syringe, Ruler, Wrench, ScanLine, ClipboardCheck, PackageSearch, PackageCheck, Truck, Building2, Database, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import LanguageToggle from "./LanguageToggle";
 import { useTranslation } from "@/hooks/useTranslation";
@@ -40,11 +40,17 @@ const MAIN_NAV: NavItem[] = [
   { path: "/undyed-fabric-rolls", module: "fabric_rolls", permission: "ingest_fabric", label: "undyedFabricRolls", icon: Scissors, exact: true },
   { path: "/needle-exchange", module: "needle_exchange", label: "needleExchange", icon: Syringe, exact: true },
   { path: "/stock-count", module: "stock_count", permission: "count_stock", label: "stockCount", icon: ClipboardCheck },
+  { path: "/rmg-inventory", module: "rmg_inventory", label: "rmgInventory", icon: PackageSearch, exact: true },
+  { path: "/carton-verification", module: "carton_verification", permission: "verify_cartons", label: "cartonVerification", icon: PackageCheck, exact: true },
+  { path: "/carton-operations", module: "carton_operations", permission: "pull_cartons", label: "cartonOperations", icon: Split, exact: true },
+  { path: "/shipments", module: "shipments", label: "shipments", icon: Truck, exact: true },
+  { path: "/company-stock", module: "company_stock", label: "companyStock", icon: Building2, exact: true },
 ];
 
 const ADMIN_NAV: NavItem[] = [
   { path: "/manage-racks", module: "warehouse_racks", permission: "warehouse_racks", label: "manageWarehouseRacks", icon: Layout, exact: true },
   { path: "/accessory-setup", module: "accessory_items", permission: "manage_accessory_items", label: "unitsAndCategories", icon: Ruler, exact: true },
+  { path: "/rmg-data", module: "rmg_data", permission: "manage_rmg_data", label: "rmgData", icon: Database, exact: true },
   { path: "/manage-logical-locations", module: "logical_locations", permission: "logical_locations", label: "manageLogicalLocations", icon: MapPin, exact: true },
   { path: "/analytics", module: "analytics", permission: "analytics", label: "analytics", icon: TrendingUp, exact: true },
 ];

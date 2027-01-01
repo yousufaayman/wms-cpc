@@ -68,9 +68,11 @@ def _clean_name(name: Optional[str]) -> Optional[str]:
 
 
 def _ensure_type_allowed(warehouse_type) -> None:
-    """An Accessory warehouse only while the accessories feature is on."""
-    if getattr(warehouse_type, "value", warehouse_type) == "Accessory" and not settings.FEATURE_ACCESSORIES:
-        raise HTTPException(status_code=400, detail="Accessory warehouses are switched off")
+    """An Accessory / RMG warehouse only while its feature is on."""
+    name = getattr(warehouse_type, "value", warehouse_type)
+    feature = {"Accessory": "accessories", "RMG": "rmg"}.get(name)
+    if feature and not settings.features_enabled()[feature]:
+        raise HTTPException(status_code=400, detail=f"{name} warehouses are switched off")
 
 
 def create_warehouse(db: Session, warehouse_in: schemas.WarehouseCreate) -> models.Warehouse:

@@ -25,7 +25,13 @@ export type WarehouseModule =
   | "returnable_tools"
   | "rack_assignment"
   | "needle_exchange"
-  | "stock_count";
+  | "stock_count"
+  | "rmg_inventory"
+  | "carton_verification"
+  | "carton_operations"
+  | "shipments"
+  | "company_stock"
+  | "rmg_data";
 
 type Feature = keyof Features;
 
@@ -63,9 +69,16 @@ export const WAREHOUSE_MODULES: Record<WarehouseType, Partial<Record<WarehouseMo
     logical_locations: null,
     analytics: "accessories",
   },
-  // RMG is out of scope for now: set-up pages only.
+  // RMG (finished cartons): behind FEATURE_RMG, except the set-up pages.
+  // Shared pages (receipts, stock count, ...) join when their RMG item is built.
   RMG: {
     dashboard: null,
+    rmg_inventory: "rmg",
+    carton_verification: "rmg",
+    carton_operations: "rmg",
+    shipments: "rmg",
+    company_stock: "rmg",
+    rmg_data: "rmg",
     warehouse_racks: null,
     logical_locations: null,
   },

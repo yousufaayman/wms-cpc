@@ -7,7 +7,7 @@
  * use can be renamed, but it can't change type or be deleted: its stock and
  * documents would end up in the wrong kind of warehouse, or lose their
  * warehouse. The server checks the same rules, so its message wins.
- * An Accessory warehouse can only be created while accessories are switched on.
+ * An Accessory / RMG warehouse can only be created while its feature is switched on.
  */
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -54,7 +54,7 @@ type Editing = { row: WarehouseAdminRow | null; name: string; type: WarehouseTyp
 export default function WarehouseManagement() {
   const navigate = useNavigate();
   const { t } = useTranslation();
-  const { accessories } = useFeatures();
+  const { accessories, rmg } = useFeatures();
   const [rows, setRows] = useState<WarehouseAdminRow[] | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [deleting, setDeleting] = useState<WarehouseAdminRow | null>(null);
@@ -68,9 +68,10 @@ export default function WarehouseManagement() {
   const usageText = (row: WarehouseAdminRow) =>
     Object.entries(row.usage).map(([key, n]) => `${n} ${USAGE_LABEL[key] ? t(USAGE_LABEL[key]) : key}`).join(t("commaSeparator"));
 
-  // Accessory only while the feature is on (an existing Accessory warehouse keeps its type).
+  // Accessory / RMG only while their feature is on (an existing warehouse keeps its type).
   const types = (current: WarehouseType | null): WarehouseType[] =>
-    (["Fabric", "Accessory", "RMG"] as WarehouseType[]).filter((x) => x !== "Accessory" || accessories || current === "Accessory");
+    (["Fabric", "Accessory", "RMG"] as WarehouseType[]).filter((x) =>
+      x === current || (x === "Accessory" ? accessories : x === "RMG" ? rmg : true));
 
   const save = async () => {
     if (!editing || !editing.name.trim()) return;
