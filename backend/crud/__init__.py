@@ -3,7 +3,6 @@ from . import users
 from . import warehouses
 from . import warehouse_racks
 from . import boxes
-from . import box_contents
 from . import vendor_receipts
 from . import internal_receipts
 from . import external_receipts

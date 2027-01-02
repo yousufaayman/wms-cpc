@@ -5,6 +5,27 @@ export interface ApiClientOptions {
   getToken?: () => string | null;
 }
 
+/** The session is no longer valid (token expired or revoked): drop the token
+    and go back to the login page. A full page load also clears any in-memory state. */
+export function handleSessionExpired(): void {
+  if (typeof localStorage !== "undefined") localStorage.removeItem("access_token");
+  if (typeof window !== "undefined" && window.location.pathname !== "/") {
+    window.location.replace("/");
+  }
+}
+
+async function throwForResponse(response: Response, hadToken: boolean): Promise<never> {
+  if (response.status === 401 && hadToken) handleSessionExpired();
+  let message = `Request failed with status ${response.status}`;
+  try {
+    const data = await response.json();
+    message = (data as { detail?: string })?.detail || message;
+  } catch (_) {
+    // ignore
+  }
+  throw new Error(message);
+}
+
 export class ApiClient {
   readonly baseUrl: string;
   private getToken?: () => string | null;
@@ -28,16 +49,7 @@ export class ApiClient {
       body: body ? JSON.stringify(body) : undefined,
     });
 
-    if (!response.ok) {
-      let message = `Request failed with status ${response.status}`;
-      try {
-        const data = await response.json();
-        message = (data as any)?.detail || message;
-      } catch (_) {
-        // ignore
-      }
-      throw new Error(message);
-    }
+    if (!response.ok) await throwForResponse(response, !!token);
 
     if (response.status === 204) return undefined as unknown as T;
     return (await response.json()) as T;
@@ -52,16 +64,7 @@ export class ApiClient {
     form.append("file", file);
 
     const response = await fetch(`${this.baseUrl}${path}`, { method: "POST", headers, body: form });
-    if (!response.ok) {
-      let message = `Request failed with status ${response.status}`;
-      try {
-        const data = await response.json();
-        message = (data as { detail?: string })?.detail || message;
-      } catch (_) {
-        // ignore
-      }
-      throw new Error(message);
-    }
+    if (!response.ok) await throwForResponse(response, !!token);
     return (await response.json()) as T;
   }
 
@@ -74,16 +77,7 @@ export class ApiClient {
 
     const response = await fetch(`${this.baseUrl}${path}`, { headers });
 
-    if (!response.ok) {
-      let message = `Request failed with status ${response.status}`;
-      try {
-        const data = await response.json();
-        message = (data as any)?.detail || message;
-      } catch (_) {
-        // ignore
-      }
-      throw new Error(message);
-    }
+    if (!response.ok) await throwForResponse(response, !!token);
 
     const disposition = response.headers.get("Content-Disposition") || "";
     const match = /filename\*=UTF-8''([^;]+)|filename="?([^";]+)"?/.exec(disposition);

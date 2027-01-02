@@ -59,4 +59,16 @@ export function getToken(): string | null {
   return localStorage.getItem("access_token");
 }
 
+/** Expiry time (ms since epoch) from the JWT's `exp` claim, or null if it can't be read.
+    Only used to log out on time; the backend still validates every request. */
+export function getTokenExpiry(token: string): number | null {
+  try {
+    const payload = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const exp = JSON.parse(atob(payload)).exp;
+    return typeof exp === "number" ? exp * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
 

@@ -9,7 +9,6 @@ from .endpoints import (
     warehouses,
     warehouse_racks,
     boxes,
-    box_contents,
     vendor_receipts,
     internal_receipts,
     external_receipts,
@@ -98,4 +97,3 @@ api_router.include_router(stock_counts.router, prefix="/stock-counts", tags=["st
 _RMG = _WT_OR_ADMIN + [Depends(require_feature("rmg"))]
 api_router.include_router(rmg_data.router, prefix="/rmg-data", tags=["rmg-data"], dependencies=_RMG)
 api_router.include_router(boxes.router, prefix="/boxes", tags=["boxes"], dependencies=_RMG)
-api_router.include_router(box_contents.router, prefix="/box-contents", tags=["box-contents"], dependencies=_RMG)

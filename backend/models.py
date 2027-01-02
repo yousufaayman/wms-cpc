@@ -276,7 +276,6 @@ class JobOrderItem(Base):
     job_order = relationship("JobOrder", back_populates="job_order_items", foreign_keys=[job_order_id])
     color = relationship("Color", foreign_keys=[color_id])
     size = relationship("Size", foreign_keys=[size_id])
-    box_contents = relationship("BoxContent", back_populates="job_order_item")
 
     def __repr__(self):
         return f"<JobOrderItem {self.item_id} for job order {self.job_order_id}>"
@@ -1174,22 +1173,36 @@ class Box(Base):
     def __repr__(self):
         return f"<Box {self.barcode} {self.status}>"
 
-# Box Content model (matches new core/wms schema)
 class BoxContent(Base):
-    __tablename__ = "box_contents"
-    __table_args__ = {'schema': 'wms'}
+    """One item (style + color + size) in a carton and the pieces packing says
+    are there (RMG item 7). Written only by `domains/rmg/contents.py`. What is
+    really there after checks and pulls comes from the stock ledger.
 
-    id = Column(Integer, primary_key=True, index=True)
+    `upc` is optional. The same item has one line per UPC only in cartons the
+    company owns.
+
+    The table still has `job_order_item_id` and `weight`: unused since item 7,
+    dropped once this version is on prod."""
+    __tablename__ = "box_contents"
+    __table_args__ = (
+        CheckConstraint("piece_count > 0", name="ck_box_contents_piece_count"),
+        CheckConstraint("upc ~ '^[0-9]{8,14}$'", name="ck_box_contents_upc"),
+        Index(
+            "uq_box_contents_item_upc", "box_id", "model_id", "color_id", "size_id", "upc",
+            unique=True, postgresql_nulls_not_distinct=True,
+        ),
+        {"schema": "wms"},
+    )
+
+    id = Column(Integer, primary_key=True)
     box_id = Column(Integer, ForeignKey("wms.boxes.id"), nullable=False)
-    job_order_item_id = Column(Integer, ForeignKey("core.job_order_items.item_id"), nullable=True)
-    model_id = Column(Integer, ForeignKey("core.models.model_id"), nullable=True)
-    color_id = Column(Integer, ForeignKey(_FK_COLORS), nullable=True)
-    size_id = Column(Integer, ForeignKey("core.sizes.size_id"), nullable=True)
+    model_id = Column(Integer, ForeignKey("core.models.model_id", ondelete=_ON_DELETE_RESTRICT), nullable=False)
+    color_id = Column(Integer, ForeignKey(_FK_COLORS, ondelete=_ON_DELETE_RESTRICT), nullable=False)
+    size_id = Column(Integer, ForeignKey("core.sizes.size_id", ondelete=_ON_DELETE_RESTRICT), nullable=False)
+    upc = Column(String(14), nullable=True)
     piece_count = Column(Integer, nullable=False)
-    weight = Column(NUMERIC(10, 2), nullable=True)
 
     box = relationship("Box", back_populates="contents")
-    job_order_item = relationship("JobOrderItem", back_populates="box_contents", foreign_keys=[job_order_item_id])
     model = relationship("Model", back_populates="box_contents", foreign_keys=[model_id])
     color = relationship("Color", back_populates="box_contents", foreign_keys=[color_id])
     size = relationship("Size", back_populates="box_contents", foreign_keys=[size_id])

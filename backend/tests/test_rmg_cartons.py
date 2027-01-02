@@ -126,10 +126,10 @@ def test_read(client, db, s, auth_headers):
 def test_no_open_writes_and_flag(client, db, s, auth_headers, monkeypatch):
     h = auth_headers(role="admin")
     box = _box(db, s)
-    for path in ("boxes", "box-contents"):
-        assert client.post(f"/api/v1/{path}/", json={}, headers=h).status_code == 405
-        assert client.put(f"/api/v1/{path}/{box.id}", json={}, headers=h).status_code == 405
-        assert client.delete(f"/api/v1/{path}/{box.id}", headers=h).status_code == 405
+    assert client.post("/api/v1/boxes/", json={}, headers=h).status_code == 405
+    for path in (f"boxes/{box.id}", f"boxes/{box.id}/contents"):
+        assert client.put(f"/api/v1/{path}", json={}, headers=h).status_code == 405
+        assert client.delete(f"/api/v1/{path}", headers=h).status_code == 405
     monkeypatch.setattr(settings, "FEATURE_RMG", False)
     assert client.get("/api/v1/boxes/", headers=h).status_code == 404
 

@@ -11,15 +11,15 @@ from sqlalchemy.orm import Session
 from backend.core.deps import get_db
 from backend.crud import boxes as crud
 from backend.models import Box
-from backend.schemas import BoxOut
+from backend.schemas import BoxContentOut, BoxOut
 
 router = APIRouter()
 
 
-def _or_404(box: Optional[Box]) -> dict:
+def _or_404(box: Optional[Box]) -> Box:
     if box is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Carton not found")
-    return crud.to_out(box)
+    return box
 
 
 @router.get("/", response_model=List[BoxOut])
@@ -43,9 +43,14 @@ def list_boxes(
 
 @router.get("/barcode/{barcode}", response_model=BoxOut)
 def get_box_by_barcode(barcode: str, db: Session = Depends(get_db)):
-    return _or_404(crud.get_box_by_barcode(db, barcode))
+    return crud.to_out(_or_404(crud.get_box_by_barcode(db, barcode)))
 
 
 @router.get("/{box_id}", response_model=BoxOut)
 def get_box(box_id: int, db: Session = Depends(get_db)):
-    return _or_404(crud.get_box(db, box_id))
+    return crud.to_out(_or_404(crud.get_box(db, box_id)))
+
+
+@router.get("/{box_id}/contents", response_model=List[BoxContentOut])
+def get_box_contents(box_id: int, db: Session = Depends(get_db)):
+    return crud.get_contents(db, _or_404(crud.get_box(db, box_id)))

@@ -2,10 +2,12 @@
 change only through specific actions (verify, move, ship...) of later items."""
 from typing import List, Optional
 
+from sqlalchemy import and_, func
 from sqlalchemy.orm import Session, joinedload
 
 from backend.domains.rmg.cartons import scan_rule
-from backend.models import Box
+from backend.domains.rmg.sizes import size_sort_key
+from backend.models import Box, BoxContent, Color, Model, Size, SkuUpc
 
 
 def _query(db: Session):
@@ -45,3 +47,25 @@ def get_boxes(
         if value is not None:
             query = query.filter(column == value)
     return query.order_by(Box.id).offset(skip).limit(limit).all()
+
+
+def get_contents(db: Session, box: Box) -> List[dict]:
+    """The carton's lines by style, color and size (`schemas.BoxContentOut`)."""
+    rows = (
+        db.query(BoxContent, Model.model_name, Color.color_name, Size.size_value, SkuUpc.active)
+        .join(Model, Model.model_id == BoxContent.model_id)
+        .join(Color, Color.color_id == BoxContent.color_id)
+        .join(Size, Size.size_id == BoxContent.size_id)
+        .outerjoin(SkuUpc, and_(SkuUpc.client_id == box.client_id, SkuUpc.gtin == func.lpad(BoxContent.upc, 14, "0")))
+        .filter(BoxContent.box_id == box.id)
+        .all()
+    )
+    rows.sort(key=lambda r: (r[1], r[2], size_sort_key(r[3]), r[0].id))
+    return [{
+        "id": line.id,
+        "style_id": line.model_id, "style_name": style,
+        "color_id": line.color_id, "color_name": color,
+        "size_id": line.size_id, "size_name": size,
+        "upc": line.upc, "old_upc": active is False,
+        "piece_count": line.piece_count,
+    } for line, style, color, size, active in rows]
