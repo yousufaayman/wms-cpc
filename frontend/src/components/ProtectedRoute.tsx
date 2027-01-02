@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { getToken } from "@/lib/auth";
+import { getToken, getTokenExpiry } from "@/lib/auth";
+import { handleSessionExpired } from "@/lib/api/client";
 import LoadingSpinner from "./LoadingSpinner";
 import { useTranslation } from "@/hooks/useTranslation";
 
@@ -15,17 +16,24 @@ const ProtectedRoute = ({ children }: ProtectedRouteProps) => {
   const { t } = useTranslation();
 
   useEffect(() => {
-    const checkAuth = () => {
-      const token = getToken();
-      if (!token) {
-        navigate("/");
-        return;
-      }
-      setIsAuthenticated(true);
-      setIsLoading(false);
-    };
+    const token = getToken();
+    if (!token) {
+      navigate("/");
+      return;
+    }
+    const expiresAt = getTokenExpiry(token);
+    if (expiresAt !== null && expiresAt <= Date.now()) {
+      handleSessionExpired();
+      return;
+    }
+    setIsAuthenticated(true);
+    setIsLoading(false);
 
-    checkAuth();
+    // Log out when the session ends while the page stays open.
+    // (setTimeout can't take delays past ~24.8 days; tokens are far shorter.)
+    if (expiresAt === null) return;
+    const timer = window.setTimeout(handleSessionExpired, Math.min(expiresAt - Date.now(), 2 ** 31 - 1));
+    return () => window.clearTimeout(timer);
   }, [navigate]);
 
   if (isLoading) {

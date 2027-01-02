@@ -1157,30 +1157,19 @@ class BoxOut(BaseModel):
     height: Optional[Decimal] = None
     created_at: datetime
 
-# Box Content schemas
-class BoxContentBase(BaseModel):
-    box_id: int
-    job_order_item_id: Optional[int] = None
-    model_id: Optional[int] = None
-    color_id: Optional[int] = None
-    size_id: Optional[int] = None
-    piece_count: int = Field(..., ge=0)
-    weight: Optional[float] = Field(None, ge=0)
-
-class BoxContentInDB(BoxContentBase):
+class BoxContentOut(BaseModel):
+    """One line of a carton (RMG item 7). `old_upc` = the buyer has replaced
+    this UPC, so the pieces can't be received."""
     id: int
-
-    class Config:
-        from_attributes = True
-
-class BoxContent(BoxContentInDB):
-    pass
-
-class BoxContentWithDetails(BoxContent):
-    job_order_item: Optional[Dict[str, Any]] = None
-    model: Optional[Model] = None
-    color: Optional[Color] = None
-    size: Optional[Size] = None
+    style_id: int
+    style_name: str
+    color_id: int
+    color_name: str
+    size_id: int
+    size_name: str
+    upc: Optional[str] = None
+    old_upc: bool = False
+    piece_count: int
 
 # Job Order Item schemas
 class JobOrderItemBase(BaseModel):
